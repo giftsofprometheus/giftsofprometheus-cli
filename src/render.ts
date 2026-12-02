@@ -91,16 +91,82 @@ const recId = z.uuid().optional()
 const opened = (context: Context, id: string | undefined) =>
   id ? [`open one: ${context.launcher} talks content <slug> --rec-id ${id}`, `save one: ${context.launcher} favorites add <slug> --rec-id ${id}`] : []
 
-export const pageSchema = z.object({ items: z.array(talkSchema), page: z.number(), totalPages: z.number(), total: z.number().optional(), recId })
+const entity = z.object({
+  slug: z.string(),
+  name: z.string(),
+  talks: z.number(),
+  url: z.string(),
+  // A conference without talks: its start; a speaker without talks: the conference of the calendar they speak at
+  date: z.string().nullish(),
+  event: z.string().nullish(),
+})
+
+/** What a match has: its talks, or the conference a speaker speaks at, or the date of a conference */
+function matchMeta(hit: z.infer<typeof entity>) {
+  if (hit.talks) return `· ${hit.talks} talk${hit.talks === 1 ? '' : 's'}`
+
+  if (hit.event) return `· speaker at ${printable(hit.event)}`
+
+  if (!hit.date) return '· no talks yet'
+
+  const day = printable(hit.date.slice(0, 10))
+
+  return Date.parse(hit.date) < Date.now() ? `· took place ${day}, no talks yet` : `· ${day}`
+}
+
+const entities = z.array(entity).default([])
+
+/** Organizers, conferences, speakers and topics whose names a search named (page 1 of `talks search`) */
+const matchesSchema = z.object({ organizers: entities, events: entities, speakers: entities, topics: entities })
+
+export const pageSchema = z.object({
+  items: z.array(talkSchema),
+  page: z.number(),
+  totalPages: z.number(),
+  total: z.number().optional(),
+  recId,
+  matches: matchesSchema.optional(),
+})
+
+/** Kinds of a match: heading and the `talks list` option that lists its talks (a speaker has a page only) */
+const MATCH_KINDS = [
+  ['organizers', 'Organizers', 'organizer'],
+  ['events', 'Conferences', 'event'],
+  ['speakers', 'Speakers', null],
+  ['topics', 'Topics', 'topic'],
+] as const
+
+function matchLines(context: Context, matches: z.infer<typeof matchesSchema> | undefined) {
+  const groups = MATCH_KINDS.flatMap(([kind, heading, option]) => {
+    const hits = matches?.[kind] ?? []
+
+    return hits.length
+      ? [
+          bold(heading),
+          ...hits.map(hit =>
+            [
+              // A conference or a speaker of the event calendar has a page before any talk is published
+              `  ${printable(hit.name)} ${dim(matchMeta(hit))}`,
+              `    ${dim(option && hit.talks ? `${context.launcher} talks list --${option} ${printable(hit.slug)}` : printable(hit.url))}`,
+            ].join('\n')
+          ),
+        ]
+      : []
+  })
+
+  return groups.length ? [dim('Matches by name'), ...groups, ''] : []
+}
 
 /** A page of talks with a hint for the next one; `next` builds the command for a page number */
 export function talkPage(context: Context, value: z.infer<typeof pageSchema>, next: (page: number) => string, empty: string) {
-  if (!value.items.length) return empty
+  const matches = matchLines(context, value.matches)
+
+  if (!value.items.length) return [...matches, empty].join('\n')
   const footer = [`Page ${value.page} of ${value.totalPages}${value.total === undefined ? '' : ` · ${value.total} talks`}`]
 
   if (value.page < value.totalPages) footer.push(`next: ${context.launcher} ${next(value.page + 1)}`)
 
-  return [cards(context, value.items), '', dim(footer.join(' · ')), ...opened(context, value.recId).map(dim)].join('\n')
+  return [...matches, cards(context, value.items), '', dim(footer.join(' · ')), ...opened(context, value.recId).map(dim)].join('\n')
 }
 
 export const listSchema = z.object({ items: z.array(talkSchema), recId })

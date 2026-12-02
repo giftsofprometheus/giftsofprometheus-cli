@@ -49,6 +49,29 @@ const routes = {
   'POST /api/knowledge/events': { accepted: 1 },
   'GET /api/knowledge/talks': { items: [], page: 1, totalPages: 1, total: 0 },
   'GET /api/knowledge/talks?q=-foo&page=1': { recId, items: [talk], page: 1, totalPages: 2, total: 30 },
+  'GET /api/knowledge/talks?q=lenny&page=1': {
+    recId,
+    items: [],
+    page: 1,
+    totalPages: 1,
+    total: 0,
+    matches: {
+      organizers: [{ slug: 'lennys-podcast', name: "Lenny's Podcast", talks: 7, url: 'https://giftsofprometheus.com/organizers/lennys-podcast' }],
+      events: [
+        {
+          slug: 'lenny-live-2027',
+          name: 'Lenny Live 2027',
+          talks: 0,
+          url: 'https://giftsofprometheus.com/events/lenny-live-2027',
+          date: '2027-03-12T09:00:00.000Z',
+          event: null,
+        },
+      ],
+      speakers: [{ slug: 'lenny-rachitsky', name: 'Lenny Rachitsky', talks: 1, url: 'https://giftsofprometheus.com/speakers/lenny-rachitsky' }],
+      topics: [],
+    },
+  },
+  'GET /api/knowledge/talks?page=2&organizer=lennys-podcast': { items: [talk], page: 2, totalPages: 3, total: 50 },
   'GET /api/knowledge/favorites?page=1&limit=1': { items: [talk], page: 1, totalPages: 2, total: 2 },
   'GET /api/knowledge/feed': { recId, items: [{ ...talk, reason: 'Похоже на ваши интересы' }] },
   'GET /api/knowledge/profile': {
@@ -158,6 +181,29 @@ test('without --json commands print text for a person; with --json the same comm
     assert.match(search.stdout, /next: giftsofprometheus talks search --page 2 -- '-foo'\n/)
     // Search is public: with an expired session its recId is an anonymous one, which the service accepts only from the site
     assert.doesNotMatch(search.stdout, /--rec-id/)
+
+    // A search names the organizers and speakers it matches, with the command that lists an organizer's talks
+    const named = await h.cli(['talks', 'search', 'lenny'])
+    assert.equal(
+      named.stdout,
+      [
+        'Matches by name',
+        'Organizers',
+        "  Lenny's Podcast · 7 talks",
+        '    giftsofprometheus talks list --organizer lennys-podcast',
+        'Conferences',
+        '  Lenny Live 2027 · 2027-03-12',
+        '    https://giftsofprometheus.com/events/lenny-live-2027',
+        'Speakers',
+        '  Lenny Rachitsky · 1 talk',
+        '    https://giftsofprometheus.com/speakers/lenny-rachitsky',
+        '',
+        "Nothing found. Search the transcripts instead: giftsofprometheus ask -- 'lenny'",
+        '',
+      ].join('\n')
+    )
+    const organizer = await h.cli(['talks', 'list', '--organizer', 'lennys-podcast', '--page', '2'])
+    assert.match(organizer.stdout, /next: giftsofprometheus talks list --organizer 'lennys-podcast' --page 3\n$/)
     assert.match((await h.cli(['favorites', 'list', '--limit', '1'])).stdout, /next: giftsofprometheus favorites list --page 2 --limit '1'\n/)
     const feed = await h.cli(['feed'])
     assert.match(feed.stdout, /Why: Похоже на ваши интересы/)
