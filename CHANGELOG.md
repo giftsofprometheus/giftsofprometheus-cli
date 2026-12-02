@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- `talks search` names on page 1 the organizers, conferences, speakers and topics whose names match the query (`matches` in `--json`: `slug`, `name`, `talks`, `url`, `date`, `event`); the text output prints them above the talks with the command that lists an organizer's, a conference's or a topic's talks. A conference or a speaker of the event calendar without published talks has `talks: 0` and is printed with its date or the conference the speaker speaks at, and its page.
+- `talks list` and `talks search` take `--organizer <slug>`, `--event <slug>` and `--topic <slug>`; the next-page hint keeps them.
+- Skill: for a podcast, a conference or an organizer asked by name, list its talks by the filter from `matches`.
+- Release after the service answers `matches` and the `organizer` filter of `/api/knowledge/talks`.
+
 ## 0.11.1
 
 - Skill: a new Answer section: present as a talk's words only what was read in this conversation, with a link next to each claim; copy numbers and quotes from the passage; own knowledge in a separate labeled paragraph; reread before sending. "Which to choose" questions end with a conclusion whose reasons point to the talks above.

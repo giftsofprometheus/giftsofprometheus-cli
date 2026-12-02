@@ -996,42 +996,65 @@ const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
 
 const talks = program.command('talks').description('Browse talks')
 
-talks
-  .command('list')
-  .description('List published talks, page by page')
-  .option('--page <page>', 'page number', '1')
-  .action(
-    run(
-      (options: { page: string }) => request(`/api/knowledge/talks?page=${encodeURIComponent(options.page)}`, 'GET', undefined, false),
-      view(text.pageSchema, value => text.talkPage(context, value, page => `talks list --page ${page}`, 'No talks on this page.'))
+type CatalogFilters = { page: string; topic?: string; event?: string; organizer?: string }
+
+/** Topic, conference and organizer slugs of a listing, as the service and the next-page hint take them */
+const FILTERS = ['topic', 'event', 'organizer'] as const
+
+const filterParams = (options: CatalogFilters) => FILTERS.flatMap(name => (options[name] ? [`${name}=${encodeURIComponent(options[name])}`] : [])).join('&')
+
+const filterFlags = (options: CatalogFilters) => FILTERS.flatMap(name => (options[name] ? [`--${name} ${shellQuote(options[name])}`] : [])).join(' ')
+
+/** The filter options of `talks list` and `talks search`; slugs come from `matches` of a search and from talk pages */
+const withFilters = (command: Command) =>
+  command
+    .option('--topic <slug>', 'only talks of this topic')
+    .option('--event <slug>', 'only talks of this conference')
+    .option('--organizer <slug>', 'only talks of this organizer: a podcast, a channel or a conference series')
+
+withFilters(
+  talks
+    .command('list')
+    .description('List published talks, page by page, of the whole catalog or of a topic, conference or organizer')
+    .option('--page <page>', 'page number', '1')
+).action(
+  run(
+    (options: CatalogFilters) =>
+      request(`/api/knowledge/talks?${[`page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`, 'GET', undefined, false),
+    view(text.pageSchema, (value, options: CatalogFilters) =>
+      text.talkPage(context, value, page => ['talks list', filterFlags(options), `--page ${page}`].filter(Boolean).join(' '), 'No talks on this page.')
     )
   )
+)
 
-talks
-  .command('search')
-  .description('Search published talks by title, summary, speaker or topic')
-  .argument('<query>')
-  .option('--page <page>', 'page number', '1')
-  .action(
-    run(
-      (query: string, options: { page: string }) => {
-        // The service answers an empty query with the whole catalog, which an agent would take for search results
-        if (!query.trim()) throw new ApiError('Empty search query. To browse the catalog, use: giftsofprometheus talks list')
+withFilters(
+  talks
+    .command('search')
+    .description('Search published talks by title, summary, speaker or topic; page 1 also names matching organizers, conferences, speakers and topics')
+    .argument('<query>')
+    .option('--page <page>', 'page number', '1')
+).action(
+  run(
+    (query: string, options: CatalogFilters) => {
+      // The service answers an empty query with the whole catalog, which an agent would take for search results
+      if (!query.trim()) throw new ApiError('Empty search query. To browse the catalog, use: giftsofprometheus talks list')
 
-        return request(`/api/knowledge/talks?q=${encodeURIComponent(query)}&page=${encodeURIComponent(options.page)}`)
-      },
-      view(text.pageSchema, (value, query: string) =>
-        text.talkPage(
-          context,
-          // Search is public: with an expired session the service answers it as anonymous and accepts that recId only from
-          // the site, and the response does not say which it was. A person opens a found talk without one
-          { ...value, recId: undefined },
-          page => `talks search --page ${page} -- ${shellQuote(query)}`,
-          `Nothing found. Search the transcripts instead: ${cmd()} ask -- ${shellQuote(query)}`
-        )
+      return request(
+        `/api/knowledge/talks?${[`q=${encodeURIComponent(query)}`, `page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`
+      )
+    },
+    view(text.pageSchema, (value, query: string, options: CatalogFilters) =>
+      text.talkPage(
+        context,
+        // Search is public: with an expired session the service answers it as anonymous and accepts that recId only from
+        // the site, and the response does not say which it was. A person opens a found talk without one
+        { ...value, recId: undefined },
+        page => ['talks search', filterFlags(options), `--page ${page}`, '--', shellQuote(query)].filter(Boolean).join(' '),
+        `Nothing found. Search the transcripts instead: ${cmd()} ask -- ${shellQuote(query)}`
       )
     )
   )
+)
 
 talks
   .command('get')
