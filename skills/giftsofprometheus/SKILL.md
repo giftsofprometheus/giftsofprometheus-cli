@@ -26,12 +26,14 @@ Then run `giftsofprometheus --json doctor`:
 
 ## Sign in
 
-Do not stop the task to send the user to the terminal. When a command needs an account (passage search, transcripts, favorites, profile, feed, `onboarding finish`) or fails with status 401:
+Do not stop the task to send the user to the terminal. When a command needs an account (passage search, transcripts, favorites, profile, feed, `onboarding finish`) or fails with status 401: if the user asked for this action, sign in right away; if you chose the command yourself, offer the sign-in in one line first and sign in after they agree.
 
 1. Run `giftsofprometheus --json login --start`. It returns `verificationUrl` and `userCode` at once and tries to open the browser.
 2. Tell the user in one line to open the link and confirm the code.
 3. Run `giftsofprometheus --json login --wait`. It returns `{"signedIn":true}` after the confirmation and waits up to `expiresIn` seconds, so give the command a long timeout.
 4. Repeat the command that needed the account and continue.
+
+If `login --wait` ends without the confirmation (a code lives 15 minutes), tell the user once that the sign-in did not complete and continue without the account. Do not start another login unless they ask.
 
 One exception: when the user is not signed in and asks a question about talks, do not start with sign-in. Answer first from `talks search` and `talks get`, then offer in one line to sign in for quotes from transcripts and a deeper answer. Sign in when they agree.
 
@@ -55,6 +57,8 @@ giftsofprometheus --json profile get                       # interests, topics f
 ```
 
 - For questions about what speakers say, use `ask`. It takes at most three formulations in total: the query and up to two `--q`, for example English, Chinese and the user's language. Each formulation is a short search phrase of 200 characters at most, not the user's whole message. `--limit <1-20>` sets the number of talks (8 by default), `--per-talk <1-3>` the passages per talk. For names, titles, topics and conferences use `talks search`.
+- `talks search` takes 1–3 keywords of a topic, a technology or a name, not a description of the user's task: a talk must have every word of the query. A task or a question goes to `ask`.
+- A weak `talks search` (page 1 with `weak: true`: no `items`, or at most 5 for a query of 3 or more words) prints a `Next:` line on stderr, and may have `alternatives`: shorter queries made of the same words, each with the number of talks it finds (`total`). If the found talks already answer the user, use them. Otherwise run the first alternative. Reformulate at most twice per question of the user and never repeat a query. Then, for a task or a question: a signed-in user → `ask`; a user who is not signed in → answer with what you found and offer in one line to sign in for search in the transcripts (see Sign in). Never drop the question silently.
 - Page 1 of `talks search` has `matches`: organizers (a podcast, a channel, a conference series), conferences, speakers and topics whose names match the query, each with `slug`, `name`, `talks` and the page `url`. When the user asks for a podcast, a conference or an organizer by name, list its talks with `talks list --organizer <slug>`, `--event <slug>` or `--topic <slug>` from `matches` instead of relying on the words of the query: `items` holds only talks that have every word. A match with `talks: 0` is a conference or a speaker of the event calendar whose talks are not in the catalog yet (`date` is the conference's start, `event` the conference a speaker speaks at): give the user its `url`, do not list it by the filter.
 - Open a found transcript with `talks content <slug>` and the `recId` (see the last item). To read around a passage, take `--outline` for the chapters (a look at the outline does not count as reading the talk and does not hide it from the feed), then `--from`/`--to` for the stretch you need instead of the whole transcript. Summarize positions of different speakers and give links with timecodes.
 - A link to a moment: take the passage `url` from `ask` as it is and change only the value of `t` to the second where the cited words start (segment `startMs` / 1000) when they start later than the passage. Without a passage, use the talk `url` and add `t`.

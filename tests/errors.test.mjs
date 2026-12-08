@@ -114,7 +114,10 @@ test('keeps its own sign-in steps on 401 and adds the service code', async () =>
     const { error } = JSON.parse((await cli(server.base, ['feed'])).stdout)
     assert.equal(error.code, 'login_required')
     assert.equal(error.status, 401)
-    assert.match(error.nextStep, /^Sign the user in: run `login --start`/)
+    assert.match(
+      error.nextStep,
+      /^This needs the user to sign in\. If the user did not ask for this exact action, offer the sign-in .* Then run `login --start`/
+    )
   } finally {
     await server.close()
   }

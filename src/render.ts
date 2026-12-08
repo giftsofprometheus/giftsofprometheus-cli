@@ -126,6 +126,7 @@ export const pageSchema = z.object({
   total: z.number().optional(),
   recId,
   matches: matchesSchema.optional(),
+  alternatives: z.array(z.object({ q: z.string(), total: z.number() })).optional(),
 })
 
 /** Kinds of a match: heading and the `talks list` option that lists its talks (a speaker has a page only) */
@@ -158,15 +159,30 @@ function matchLines(context: Context, matches: z.infer<typeof matchesSchema> | u
 }
 
 /** A page of talks with a hint for the next one; `next` builds the command for a page number */
-export function talkPage(context: Context, value: z.infer<typeof pageSchema>, next: (page: number) => string, empty: string) {
-  const matches = matchLines(context, value.matches)
+/** The shorter queries of a weak search (`alternatives`), each as the command that runs it */
+function shorterLines(context: Context, alternatives: z.infer<typeof pageSchema>['alternatives'], search: ((q: string) => string) | undefined) {
+  if (!alternatives?.length || !search) return []
 
-  if (!value.items.length) return [...matches, empty].join('\n')
+  return ['Shorter queries from these words:', ...alternatives.map(a => `  ${context.launcher} ${search(printable(a.q))}  ${dim(`(${a.total} talks)`)}`)]
+}
+
+export function talkPage(context: Context, value: z.infer<typeof pageSchema>, next: (page: number) => string, empty: string, search?: (q: string) => string) {
+  const matches = matchLines(context, value.matches)
+  const shorter = shorterLines(context, value.alternatives, search)
+
+  if (!value.items.length) return [...matches, empty, ...(shorter.length ? ['', ...shorter] : [])].join('\n')
   const footer = [`Page ${value.page} of ${value.totalPages}${value.total === undefined ? '' : ` · ${value.total} talks`}`]
 
   if (value.page < value.totalPages) footer.push(`next: ${context.launcher} ${next(value.page + 1)}`)
 
-  return [...matches, cards(context, value.items), '', dim(footer.join(' · ')), ...opened(context, value.recId).map(dim)].join('\n')
+  return [
+    ...matches,
+    cards(context, value.items),
+    '',
+    dim(footer.join(' · ')),
+    ...opened(context, value.recId).map(dim),
+    ...(shorter.length ? ['', ...shorter] : []),
+  ].join('\n')
 }
 
 export const listSchema = z.object({ items: z.array(talkSchema), recId })

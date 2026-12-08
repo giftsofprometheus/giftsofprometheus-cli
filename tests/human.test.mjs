@@ -71,6 +71,26 @@ const routes = {
       topics: [],
     },
   },
+  'GET /api/knowledge/talks?q=flaky%20retry%20budget%20llm%20evals%20pipeline&page=1': {
+    recId,
+    items: [],
+    page: 1,
+    totalPages: 1,
+    total: 0,
+    queryWords: 6,
+    weak: true,
+    alternatives: [
+      { q: 'flaky evals', total: 7 },
+      { q: 'retry budget llm', total: 6 },
+    ],
+  },
+  // A typo of one word; and an older service (no `queryWords`) that answers page 2 of an empty search with page 1
+  'GET /api/knowledge/talks?q=lenyy&page=1': { recId, items: [], page: 1, totalPages: 1, total: 0, queryWords: 1, weak: true },
+  'GET /api/knowledge/talks?q=lenyy%20podcast&page=2': { recId, items: [], page: 1, totalPages: 1, total: 0 },
+  // A few talks of 3 words, no shorter query: they may already answer
+  'GET /api/knowledge/talks?q=prompt%20cache%20warmup&page=1': { recId, items: [talk], page: 1, totalPages: 1, total: 1, queryWords: 3, weak: true },
+  // The service counts «llms» and «llm» once: 2 words and no talks is weak, 2 words with 2 talks is not
+  'GET /api/knowledge/talks?q=llms%20llm%20routing&page=1': { recId, items: [talk, talk], page: 1, totalPages: 1, total: 2, queryWords: 2 },
   'GET /api/knowledge/talks?page=2&organizer=lennys-podcast': { items: [talk], page: 2, totalPages: 3, total: 50 },
   'GET /api/knowledge/favorites?page=1&limit=1': { items: [talk], page: 1, totalPages: 2, total: 2 },
   'GET /api/knowledge/feed': { recId, items: [{ ...talk, reason: 'Похоже на ваши интересы' }] },
@@ -140,6 +160,30 @@ test('without --json commands print text for a person; with --json the same comm
     // The agent contract is unchanged: doctor names the plain command, talks content keeps its hint
     assert.equal(JSON.parse((await h.cli(['--json', 'doctor'])).stdout).nextStep, 'Run giftsofprometheus login')
 
+    // A weak search of a guest: stdout stays the service's JSON with `alternatives`, stderr names the shorter query to run and
+    // says that transcript search needs a sign-in the user agrees to
+    const weakGuest = await h.cli(['--json', 'talks', 'search', 'flaky retry budget llm evals pipeline'])
+    assert.deepEqual(JSON.parse(weakGuest.stdout).alternatives, [
+      { q: 'flaky evals', total: 7 },
+      { q: 'retry budget llm', total: 6 },
+    ])
+    assert.equal(
+      weakGuest.stderr,
+      "Next: no talk has every word; shorter queries from these words: 'flaky evals' (7), 'retry budget llm' (6); run giftsofprometheus talks search -- 'flaky evals'. Then, a task or a question is searched in the transcripts (ask), which needs sign-in: tell the user in one line and offer it; do not start login without their agreement.\n"
+    )
+    // A few talks are read first; the service, not a split of the query, decides that a result is weak
+    assert.match(
+      (await h.cli(['--json', 'talks', 'search', 'prompt cache warmup'])).stderr,
+      /^Next: few talks have every word; if they do not answer, drop a word that is not a topic, a technology or a name/
+    )
+    assert.equal((await h.cli(['--json', 'talks', 'search', 'llms llm routing'])).stderr, '')
+    // One word that nothing has: a typo or another term; a strong result has no hint
+    assert.match((await h.cli(['--json', 'talks', 'search', 'lenyy'])).stderr, /^Next: no talk has this word, and typos are not corrected/)
+    // A name that matched is listed by its filter, not called a typo
+    assert.match((await h.cli(['--json', 'talks', 'search', 'lenny'])).stderr, /^Next: no talk has every word, but the names above match/)
+    assert.equal((await h.cli(['--json', 'talks', 'search', '--page', '2', 'lenyy podcast'])).stderr, '')
+    assert.equal((await h.cli(['--json', 'talks', 'search', '--', '-foo'])).stderr, '')
+
     const login = await h.cli(['login'])
     assert.equal(login.code, 0, login.stderr)
     assert.equal(login.stdout, 'Signed in. The session lasts 30 days.\n')
@@ -202,6 +246,22 @@ test('without --json commands print text for a person; with --json the same comm
         '',
       ].join('\n')
     )
+    // A weak search: a person gets the shorter queries as commands; a signed-in agent is sent to ask
+    const weak = await h.cli(['talks', 'search', 'flaky retry budget llm evals pipeline'])
+    assert.match(
+      weak.stdout,
+      /Shorter queries from these words:\n {2}giftsofprometheus talks search -- 'flaky evals' {2}\(7 talks\)\n {2}giftsofprometheus talks search -- 'retry budget llm' {2}\(6 talks\)\n$/
+    )
+    assert.equal(weak.stderr, '')
+    const weakMember = await h.cli(['--json', 'talks', 'search', 'flaky retry budget llm evals pipeline'])
+    assert.match(
+      weakMember.stderr,
+      /Then, a task or a question is searched in the transcripts: giftsofprometheus ask --q '<in the user language>' -- '<the core in English>'\.\n$/
+    )
+    // The suggested command parses: it reaches the service (404 of the stub), not a usage error
+    const suggested = await h.cli(['--json', 'ask', '--q', 'по-русски', '--', 'the core in English'])
+    assert.equal(JSON.parse(suggested.stdout).error.status, 404, suggested.stderr)
+
     const organizer = await h.cli(['talks', 'list', '--organizer', 'lennys-podcast', '--page', '2'])
     assert.match(organizer.stdout, /next: giftsofprometheus talks list --organizer 'lennys-podcast' --page 3\n$/)
     assert.match((await h.cli(['favorites', 'list', '--limit', '1'])).stdout, /next: giftsofprometheus favorites list --page 2 --limit '1'\n/)

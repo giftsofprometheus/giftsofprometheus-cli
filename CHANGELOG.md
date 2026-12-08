@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- `talks search`: a weak first page (`weak` of the service: no talks, or at most 5 for 3 or more words; an older service without `queryWords` is estimated by the CLI) prints a next step on stderr with `--json` (the text output lists the shorter queries as commands under the result): the shorter queries the service named in `alternatives` (made only of the words of the query, with the number of talks each finds) and the command that runs the first one, or how to shorten the query (drop a word of a short one; list by the filter of `matches` when a name matched; under a filter a missing word is not called absent from the catalog); when a few talks were found, the agent reads them first; then the search in transcripts, `ask --q '…' -- '…'` for a signed-in user, and for a guest an offer to sign in that the user agrees to. Without `--json` the shorter queries are printed as commands under the result. The description asks for 1-3 keywords.
+- On 401 with `--json`, `nextStep` (and the skill's Sign in) asks the agent to offer the sign-in and wait for the user's agreement unless the user asked for this exact action.
+- Skill: `talks search` takes 1-3 keywords, a task or a question goes to `ask`; after a weak result use the found talks if they answer, else run the first of `alternatives`, reformulate at most twice and never drop the question; a sign-in that was not confirmed in 15 minutes is reported once and not restarted.
+- Works with a service that does not send `queryWords`, `weak` and `alternatives` of `/api/knowledge/talks` yet (giftsofprometheus ADR-0026): the CLI then counts the words itself and names no shorter query.
+
 ## 0.12.0
 
 - `talks search` names on page 1 the organizers, conferences, speakers and topics whose names match the query (`matches` in `--json`: `slug`, `name`, `talks`, `url`, `date`, `event`); the text output prints them above the talks with the command that lists an organizer's, a conference's or a topic's talks. A conference or a speaker of the event calendar without published talks has `talks: 0` and is printed with its date or the conference the speaker speaks at, and its page.
