@@ -277,7 +277,7 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
 
 // What an agent must do on 401. It is in the error itself, so an agent without the skill also knows to sign the user in
 const SIGN_IN_STEPS =
-  'Sign the user in: run `login --start` with the same launcher and --json, give the user verificationUrl and userCode in one line, run `login --wait` (it waits for the confirmation), then repeat this command.'
+  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher and --json, give the user verificationUrl and userCode in one line, run `login --wait` (it waits for the confirmation), then repeat this command.'
 
 const interactive = () => !program.opts().json && Boolean(process.stdin.isTTY && process.stderr.isTTY)
 
@@ -1030,18 +1030,30 @@ withFilters(
 withFilters(
   talks
     .command('search')
-    .description('Search published talks by title, summary, speaker or topic; page 1 also names matching organizers, conferences, speakers and topics')
+    .description(
+      'Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words'
+    )
     .argument('<query>')
     .option('--page <page>', 'page number', '1')
 ).action(
   run(
-    (query: string, options: CatalogFilters) => {
+    async (query: string, options: CatalogFilters) => {
       // The service answers an empty query with the whole catalog, which an agent would take for search results
       if (!query.trim()) throw new ApiError('Empty search query. To browse the catalog, use: giftsofprometheus talks list')
 
-      return request(
+      const result = await request(
         `/api/knowledge/talks?${[`q=${encodeURIComponent(query)}`, `page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`
       )
+
+      const page = weakPage.safeParse(result)
+
+      if (page.success) {
+        const advice = weakSearchHint(query, options, page.data, Boolean(await stored()))
+
+        if (advice) hint(advice, null)
+      }
+
+      return result
     },
     view(text.pageSchema, (value, query: string, options: CatalogFilters) =>
       text.talkPage(
@@ -1050,11 +1062,68 @@ withFilters(
         // the site, and the response does not say which it was. A person opens a found talk without one
         { ...value, recId: undefined },
         page => ['talks search', filterFlags(options), `--page ${page}`, '--', shellQuote(query)].filter(Boolean).join(' '),
-        `Nothing found. Search the transcripts instead: ${cmd()} ask -- ${shellQuote(query)}`
+        `Nothing found. Search the transcripts instead: ${cmd()} ask -- ${shellQuote(query)}`,
+        shorter => ['talks search', filterFlags(options), '--', shellQuote(shorter)].filter(Boolean).join(' ')
       )
     )
   )
 )
+
+// What a weak search needs from the answer. The service counts the words and says whether the page is weak (`queryWords`,
+// `weak`); an older one sends neither and no `alternatives`, and the hint then estimates the words itself
+const weakPage = z.object({
+  items: z.array(z.unknown()),
+  total: z.number(),
+  page: z.number(),
+  queryWords: z.number().optional(),
+  weak: z.boolean().optional(),
+  alternatives: z.array(z.object({ q: z.string(), total: z.number() })).optional(),
+  // Names of organizers, conferences, speakers or topics that matched: their talks are listed by the filter, not by the words
+  matches: z.record(z.string(), z.array(z.unknown())).optional(),
+})
+
+/** Words of a query split on whitespace and `/ , ; : |`, for an older service only: stopwords are not removed */
+const queryWords = (query: string) => query.split(/[\s/,;:|]+/).filter(Boolean).length
+
+/**
+ * The next step after a weak first page (ADR-0026 of the service): no talks, or at most 5 for 3 or more words. Shorter
+ * queries of the same words when the service named them; else how to shorten; then passage search, which a guest's agent
+ * offers to the person instead of starting the sign-in itself. Null when the result is not weak.
+ */
+function weakSearchHint(query: string, options: CatalogFilters, page: z.infer<typeof weakPage>, signedIn: boolean): string | null {
+  const words = page.queryWords ?? queryWords(query)
+
+  // An older service answers a page past the last with page 1, so the requested page decides too
+  const weak =
+    page.queryWords === undefined ? options.page === '1' && page.page === 1 && (page.total === 0 || (words >= 3 && page.total <= 5)) : page.weak === true
+
+  if (!weak) return null
+  const search = (q: string) => ['talks search', filterFlags(options), '--', shellQuote(q)].filter(Boolean).join(' ')
+  const alternatives = (page.alternatives ?? []).slice(0, 3)
+  // A few talks may already answer: the agent reads them before it searches again
+  const found = page.total ? 'few talks have every word; if they do not answer, ' : 'no talk has every word; '
+
+  const named = Object.values(page.matches ?? {}).some(list => list.length > 0)
+  const filtered = Boolean(options.topic || options.event || options.organizer)
+
+  const shorten = alternatives.length
+    ? `${found}shorter queries from these words: ${alternatives.map(a => `${shellQuote(printable(a.q))} (${a.total})`).join(', ')}; run ${cmd()} ${search(printable(alternatives[0]?.q ?? ''))}`
+    : named && !page.total
+      ? 'no talk has every word, but the names above match: list their talks with the filter of `matches` (--organizer, --event or --topic)'
+      : words > 3
+        ? `${found}shorten the query to 1-3 keywords of the topic, technology or name`
+        : words > 1 || page.total
+          ? `${found}drop a word that is not a topic, a technology or a name`
+          : filtered
+            ? 'no talk under these filters has this word, and typos are not corrected. Drop a filter or check the spelling'
+            : 'no talk has this word, and typos are not corrected. Check the spelling or try a synonym or the English term'
+
+  const transcripts = signedIn
+    ? `a task or a question is searched in the transcripts: ${cmd()} ask --q '<in the user language>' -- '<the core in English>'`
+    : 'a task or a question is searched in the transcripts (ask), which needs sign-in: tell the user in one line and offer it; do not start login without their agreement'
+
+  return `Next: ${shorten}. Then, ${transcripts}.`
+}
 
 talks
   .command('get')
