@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.giftsofprometheus/talks",
+  "title": "Gifts of Prometheus",
+  "description": "Practitioners' experience for your AI agent: talks from AI engineering conferences",
+  "version": "1.0.0",
+  "websiteUrl": "https://giftsofprometheus.com/agent",
+  "repository": {
+    "url": "https://github.com/giftsofprometheus/giftsofprometheus-cli",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://giftsofprometheus.com/mcp/account"
+    }
+  ]
+}
