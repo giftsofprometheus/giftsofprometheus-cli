@@ -3,12 +3,24 @@
   "name": "com.giftsofprometheus/talks",
   "title": "Gifts of Prometheus",
   "description": "Practitioners' experience for your AI agent: talks from AI engineering conferences",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://giftsofprometheus.com/agent",
   "repository": {
     "url": "https://github.com/giftsofprometheus/giftsofprometheus-cli",
     "source": "github"
   },
+  "icons": [
+    {
+      "src": "https://giftsofprometheus.com/apple-touch-icon.png",
+      "mimeType": "image/png",
+      "sizes": ["180x180"]
+    },
+    {
+      "src": "https://giftsofprometheus.com/favicon-144.png",
+      "mimeType": "image/png",
+      "sizes": ["144x144"]
+    }
+  ],
   "remotes": [
     {
       "type": "streamable-http",
