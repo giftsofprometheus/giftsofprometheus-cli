@@ -1,10 +1,14 @@
 # Changelog
 
+## 0.16.1
+
+- Skill: the editor sees only what the request holds and the email of the account, not the task and topics of the profile (the service no longer sends them).
+
 ## 0.16.0
 
 - `suggest [--link <url>]… [--query <query>] -- <text>`: sends the catalog editor what the user misses — a task, topic or question without talks, and up to 5 http(s) links to talks worth adding (`POST /api/knowledge/requests`, giftsofprometheus GOP-194). The editor reads every request; at most 5 a day. A link is checked before sending by the rule of the service: an http(s) address of a website, Cyrillic domains included, at most 500 characters. Never repeated after a gateway error or a lost connection: the error says the request may have been stored, and its `nextStep` asks not to send it again.
 - A weak `talks search` ends its `Next:` line with the offer to send the topic to the editor (`suggest --query …` for a signed-in user), after the user agreed to the text.
-- Skill: a new section Suggest to the editor: offer it once per topic when neither `talks search` nor `ask` found talks, or when the user asks to add a talk; show the user everything that goes out (the text, `--query`, every `--link`) and send only that, in their words; the editor also sees the task and topics of the profile; never repeat a request whose failure says it may have been stored.
+- Skill: a new section Suggest to the editor: offer it once per topic when neither `talks search` nor `ask` found talks, or when the user asks to add a talk; show the user everything that goes out (the text, `--query`, every `--link`) and send only that, in their words; never repeat a request whose failure says it may have been stored.
 - Release after the service answers `POST /api/knowledge/requests` from the CLI.
 
 ## 0.15.0

@@ -145,7 +145,7 @@ giftsofprometheus --json suggest --query 'voice agents' --link 'https://www.yout
 ```
 
 - Offer it in one line when neither `talks search` nor `ask` found talks on the user's topic, or when the user asks to add a talk or names one the catalog lacks. Offer it once per topic and not again after a refusal.
-- The request goes out on behalf of the user and cannot be recalled: the editor sees their account, and the task and topics of their profile. Write it in the user's words and language. Before sending, show the user everything that goes out: the text, the `--query` and every `--link`, and send it only after they agreed to exactly that. Never put file contents, code, secrets or anything else from the conversation into any of them beyond what the user agreed to.
+- The request goes out on behalf of the user and cannot be recalled: the editor sees what it holds and the email of their account. Write it in the user's words and language. Before sending, show the user everything that goes out: the text, the `--query` and every `--link`, and send it only after they agreed to exactly that. Never put file contents, code, secrets or anything else from the conversation into any of them beyond what the user agreed to.
 - `--query` is the `talks search` query that found too little; leave it out when it names something the user would not share. `--link` is an http(s) link to a talk or video the user named (repeatable, at most 5).
 - It needs sign-in (see Sign in). At most 5 requests a day; `rate_limited` means the limit is reached: say so and do not retry.
 - Never repeat `suggest` after a failure that says the request may have been stored: the editor may already have it. Tell the user so in one line.
