@@ -152,6 +152,7 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `inbox subscribe` / `unsubscribe` `[--mailing updates\|digest\|all]` | Включить или выключить входящие агента; почта — `mailings set`, Telegram — `telegram connect` | ✓ |
 | `telegram connect [--wait]` | Одноразовая ссылка на бота: откройте её в Telegram и нажмите Start, рассылки начнут приходить туда. С `--wait` ждёт подключения | ✓ |
 | `telegram status [--wait]` | Подключён ли Telegram и какие рассылки в нём включены | ✓ |
+| `suggest [--link url]… [--query запрос] -- текст` | Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео. Не больше 5 запросов в сутки | ✓ |
 | `mailings` | Рассылки по каналам: почта, инбокс агента, Telegram | ✓ |
 | `mailings set <digest\|updates\|all> <on\|off> --channel email\|agent` | Включить или выключить письмо недели и новости проекта на почте или в инбоксе агента | ✓ |
 | `share create --title текст --question текст --file путь` | Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить | ✓ |

@@ -1,6 +1,6 @@
 ---
 name: giftsofprometheus
-description: Find AI engineering talks from conferences around the world with Russian summaries, read their full transcripts, and manage the signed-in user's favorites, interests and personal feed through the giftsofprometheus CLI, and build a starting profile in the chat, and publish an answer as a page on the site. Use when the user asks for talks, speakers or transcripts on an AI engineering topic, wants to save, list or remove favorites on Gifts of Prometheus, or asks to publish or share an answer, or to check or subscribe to messages of Gifts of Prometheus for the agent, or to get its mailings in Telegram.
+description: Find AI engineering talks from conferences around the world with Russian summaries, read their full transcripts, and manage the signed-in user's favorites, interests and personal feed through the giftsofprometheus CLI, and build a starting profile in the chat, and publish an answer as a page on the site. Use when the user asks for talks, speakers or transcripts on an AI engineering topic, wants to save, list or remove favorites on Gifts of Prometheus, or asks to publish or share an answer, or to check or subscribe to messages of Gifts of Prometheus for the agent, or to get its mailings in Telegram, or to tell the editor what talks the catalog lacks.
 allowed-tools: Bash(giftsofprometheus:*)
 ---
 
@@ -8,7 +8,7 @@ allowed-tools: Bash(giftsofprometheus:*)
 
 [Gifts of Prometheus](https://giftsofprometheus.com) is a catalog of AI conference talks with Russian titles and summaries. The `giftsofprometheus` CLI reads it and acts for the signed-in user.
 
-Where to look: a question about talks → Read, Answer. "Publish / share this" → Share an answer. A new user or "what to watch" → Onboarding. Save, react, interests → Change. Messages of the project, mailings by email or to the agent, or `Inbox:` on stderr → Inbox. Mailings in Telegram → Telegram.
+Where to look: a question about talks → Read, Answer. "Publish / share this" → Share an answer. A new user or "what to watch" → Onboarding. Save, react, interests → Change. Messages of the project, mailings by email or to the agent, or `Inbox:` on stderr → Inbox. Mailings in Telegram → Telegram. Talks the catalog lacks → Suggest to the editor.
 
 ## Setup
 
@@ -58,7 +58,7 @@ giftsofprometheus --json profile get                       # interests, topics f
 
 - For questions about what speakers say, use `ask`. It takes at most three formulations in total: the query and up to two `--q`, for example English, Chinese and the user's language. Each formulation is a short search phrase of 200 characters at most, not the user's whole message. `--limit <1-20>` sets the number of talks (8 by default), `--per-talk <1-3>` the passages per talk. For names, titles, topics and conferences use `talks search`.
 - `talks search` takes 1–3 keywords of a topic, a technology or a name, not a description of the user's task: a talk must have every word of the query. A task or a question goes to `ask`.
-- A weak `talks search` (page 1 with `weak: true`: no `items`, or at most 5 for a query of 3 or more words) prints a `Next:` line on stderr, and may have `alternatives`: shorter queries made of the same words, each with the number of talks it finds (`total`). If the found talks already answer the user, use them. Otherwise run the first alternative. Reformulate at most twice per question of the user and never repeat a query. Then, for a task or a question: a signed-in user → `ask`; a user who is not signed in → answer with what you found and offer in one line to sign in for search in the transcripts (see Sign in). Never drop the question silently.
+- A weak `talks search` (page 1 with `weak: true`: no `items`, or at most 5 for a query of 3 or more words) prints a `Next:` line on stderr, and may have `alternatives`: shorter queries made of the same words, each with the number of talks it finds (`total`). If the found talks already answer the user, use them. Otherwise run the first alternative. Reformulate at most twice per question of the user and never repeat a query. Then, for a task or a question: a signed-in user → `ask`; a user who is not signed in → answer with what you found and offer in one line to sign in for search in the transcripts (see Sign in). Never drop the question silently. When the transcripts do not cover it either, offer to tell the editor (see Suggest to the editor).
 - Page 1 of `talks search` has `matches`: organizers (a podcast, a channel, a conference series), conferences, speakers and topics whose names match the query, each with `slug`, `name`, `talks` and the page `url`. When the user asks for a podcast, a conference or an organizer by name, list its talks with `talks list --organizer <slug>`, `--event <slug>` or `--topic <slug>` from `matches` instead of relying on the words of the query: `items` holds only talks that have every word. A match with `talks: 0` is a conference or a speaker of the event calendar whose talks are not in the catalog yet (`date` is the conference's start, `event` the conference a speaker speaks at): give the user its `url`, do not list it by the filter.
 - Open a found transcript with `talks content <slug>` and the `recId` (see the last item). To read around a passage, take `--outline` for the chapters (a look at the outline does not count as reading the talk and does not hide it from the feed), then `--from`/`--to` for the stretch you need instead of the whole transcript. Summarize positions of different speakers and give links with timecodes.
 - A link to a moment: take the passage `url` from `ask` as it is and change only the value of `t` to the second where the cited words start (segment `startMs` / 1000) when they start later than the passage. Without a passage, use the talk `url` and add `t`.
@@ -135,6 +135,20 @@ giftsofprometheus --json telegram status --wait   # waits until the user pressed
 - Run `telegram status` first; if Telegram is linked, say so instead of making a link.
 - Give the link to the user in one line: open it in Telegram and press Start; linking turns on both mailings in Telegram. Then run `telegram status --wait`, or `telegram status` once the user says they pressed it.
 - Switching mailings off and unlinking are done in the bot or on https://giftsofprometheus.com/account, not by you.
+
+## Suggest to the editor
+
+The editor of the catalog reads every request personally, adds talks and may answer the user by email.
+
+```bash
+giftsofprometheus --json suggest --query 'voice agents' --link 'https://www.youtube.com/watch?v=…' -- 'Нужны доклады про голосовых агентов в колл-центре: как их оценивают'
+```
+
+- Offer it in one line when neither `talks search` nor `ask` found talks on the user's topic, or when the user asks to add a talk or names one the catalog lacks. Offer it once per topic and not again after a refusal.
+- The request goes out on behalf of the user and cannot be recalled: the editor sees their account, and the task and topics of their profile. Write it in the user's words and language. Before sending, show the user everything that goes out: the text, the `--query` and every `--link`, and send it only after they agreed to exactly that. Never put file contents, code, secrets or anything else from the conversation into any of them beyond what the user agreed to.
+- `--query` is the `talks search` query that found too little; leave it out when it names something the user would not share. `--link` is an http(s) link to a talk or video the user named (repeatable, at most 5).
+- It needs sign-in (see Sign in). At most 5 requests a day; `rate_limited` means the limit is reached: say so and do not retry.
+- Never repeat `suggest` after a failure that says the request may have been stored: the editor may already have it. Tell the user so in one line.
 
 ## Share an answer
 
@@ -227,4 +241,4 @@ When the user asks what their interests are, run `profile get` and show the ques
 
 With `--json` a failure prints `{"error":{"message","status","code","nextStep"}}` and exits with code 1. `code` and `nextStep` are present when the service sent them: decide by `code` (for example `talk_not_found`, `unknown_recommendation`, `rate_limited`), follow `nextStep`, and show `message` to the user as it is. Status 401 means the session is missing, expired or revoked: sign in as described in Sign in and repeat the command. Code `cli_required` means the request did not come from the CLI: run the command through the CLI as described in Setup. An `unknown option` error for an option this skill names (for example `--reading`) means the installed CLI is older than this skill: offer `update.command` from `doctor` and run it after the user agrees.
 
-The CLI repeats a request twice by itself after a connection failure or a 502, 503 or 504 from the proxy. If it still fails with "The service is temporarily unavailable" or "The service is unreachable", tell the user in one line, wait a minute and try once more before you stop.
+The CLI repeats a request twice by itself after a connection failure or a 502, 503 or 504 from the proxy (not `suggest` and `inbox`, which the service may have handled). If it still fails with "The service is temporarily unavailable" or "The service is unreachable", tell the user in one line, wait a minute and try once more before you stop.
