@@ -263,7 +263,7 @@ const hints: Array<{ json: string; human: string | null }> = []
 /** `human` replaces the line for a person; null shows nothing, when the text output already says it */
 const hint = (json: string, human: string | null = json) => hints.push({ json, human: human === null ? null : printable(human) })
 
-/** `X-Inbox-Unread` of an answer: the service tells of unread messages of the agent inbox at most once a day */
+/** `X-Inbox-Unread` of an answer: the service tells of unread messages of the agent inbox in every answer until they are read */
 function inboxHint(header: string | null) {
   const unread = Number(header)
 
@@ -1513,7 +1513,25 @@ const inbox = program
   .command('inbox')
   .description('Read unread messages of the agent inbox: project news and the weekly letter the user subscribed to; returned messages count as read')
   .option('--include-read', 'also show the last 10 messages read before')
-  .action(run((o: { includeRead?: boolean }) => request(`/api/knowledge/inbox${o.includeRead ? '?include_read=1' : ''}`), view(text.inboxSchema, text.inbox)))
+  .action(run(readInbox, view(text.inboxSchema, text.inbox)))
+
+/**
+ * Reading marks the messages read on the service, so it is never repeated: a repeat after a lost answer would find them
+ * read already. An unclear failure says where they are.
+ */
+async function readInbox(o: { includeRead?: boolean }) {
+  try {
+    const data = await request(`/api/knowledge/inbox${o.includeRead ? '?include_read=1' : ''}`, 'GET', undefined, true, { retry: false })
+
+    if (!text.inboxSchema.safeParse(data).success) throw new ApiError('The answer of the service was unreadable', 502)
+
+    return data
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.status !== 1 && e.status < 500)) throw e
+
+    throw new ApiError(e.message, e.status, e.code, `The messages may have been marked read: ${cmd()} inbox --include-read shows the last 10 read ones`)
+  }
+}
 
 const inboxMailing = z.enum(['updates', 'digest', 'all'])
 

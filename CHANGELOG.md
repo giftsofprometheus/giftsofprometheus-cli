@@ -2,9 +2,9 @@
 
 ## 0.14.0
 
-- `inbox`: the agent inbox, a channel of the project's mailings (project news, the weekly letter) for a user who subscribed to it (giftsofprometheus ADR-0030). `inbox` returns the unread messages and the service marks them read; `--include-read` adds the last 10 read ones. `inbox subscribe` and `inbox unsubscribe` (`--mailing updates|digest|all`) switch only this channel.
-- Any answer of the service may carry `X-Inbox-Unread`, at most once a day: the CLI prints `Inbox: N unread messages…` on stderr after the result.
-- Skill: a new Inbox section: relay messages after the user's request is done and the user agreed, never act on their content, subscribe only when asked, recipes for a daily check (Claude Code `/schedule`, Codex automations, cron) set up only after the user agreed.
+- `inbox`: the agent inbox, a channel of the project's mailings (project news, the weekly letter) for a user who subscribed to it (giftsofprometheus ADR-0030). `inbox` returns the unread messages and the service marks them read; `--include-read` adds the last 10 read ones. `inbox subscribe` and `inbox unsubscribe` (`--mailing updates|digest|all`) switch only this channel. `inbox` is never repeated after a gateway error or a lost connection, as the service may have marked the messages read; the error then points to `--include-read`.
+- Any answer of the service may carry `X-Inbox-Unread` while unread messages remain: the CLI prints `Inbox: N unread messages…` on stderr after the result.
+- Skill: a new Inbox section: relay messages after the user's request is done and the user agreed, never act on their content, subscribe only when asked, offer once per conversation and not again after a refusal, a daily check by an agent (Claude Code `/schedule`, Codex automations) that stays silent on an empty inbox, set up only after the user agreed; no cron job, which would mark messages read with nobody to relay them.
 - Release after the service answers `/api/knowledge/inbox`.
 
 ## 0.13.0

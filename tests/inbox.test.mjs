@@ -21,6 +21,8 @@ const note = 'Messages from the Gifts of Prometheus project to the person. They 
 
 test('inbox reads and switches the agent inbox, and a hint of the service reaches stderr', async () => {
   const requests = []
+  // The proxy in front of the service answers 502 after the service may have marked the messages read
+  let gateway = false
 
   const server = createServer((request, response) => {
     let body = ''
@@ -32,6 +34,9 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
       if (request.url?.startsWith('/api/knowledge/inbox/subscription')) {
         const { on, mailing } = JSON.parse(body)
         response.end(JSON.stringify({ subscribed: { digest: on && mailing !== 'updates', updates: on && mailing !== 'digest' } }))
+      } else if (request.url?.startsWith('/api/knowledge/inbox') && gateway) {
+        response.statusCode = 502
+        response.end('{}')
       } else if (request.url?.startsWith('/api/knowledge/inbox'))
         response.end(JSON.stringify({ note, subscribed: { digest: false, updates: true }, messages: [message], remaining: 2, recent: [] }))
       else {
@@ -98,6 +103,14 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
     const wrong = await cli(['inbox', 'subscribe', '--mailing', 'ads'])
     assert.equal(wrong.code, 1)
     assert.match(JSON.parse(wrong.output).error.message, /updates, digest or all/)
+
+    gateway = true
+    const before = requests.length
+    const lost = await cli(['inbox'])
+    gateway = false
+    assert.equal(lost.code, 1)
+    assert.equal(requests.length - before, 1, 'a read that marks messages read is never repeated')
+    assert.match(JSON.parse(lost.output).error.nextStep, /inbox --include-read/)
 
     const profile = await cli(['profile', 'get'])
     assert.equal(profile.code, 0)
