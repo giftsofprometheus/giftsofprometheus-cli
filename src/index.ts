@@ -1557,6 +1557,61 @@ inbox
   .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
   .action(run(switchInbox(false), view(text.subscriptionSchema, text.subscription)))
 
+// ── telegram: the Telegram bot of the project's mailings, linked by the user in Telegram (giftsofprometheus GOP-197) ──
+
+type TelegramState = z.infer<typeof text.telegramSchema>
+
+const telegramState = async (path: string, method: string): Promise<TelegramState> => text.telegramSchema.parse(await request(path, method))
+
+/** Polls until the user pressed Start in the bot, up to the life of the link (15 minutes) */
+async function waitTelegram(until: number): Promise<TelegramState> {
+  while (Date.now() < until) {
+    await sleep(3000)
+    const state = await telegramState('/api/knowledge/telegram', 'GET')
+
+    if (state.linked) return state
+  }
+
+  throw new ApiError('The link expired before Telegram was linked', 1, undefined, `Get a new link: ${cmd()} telegram connect`)
+}
+
+const telegramCommand = program.command('telegram').description('The Telegram bot that sends project news and the weekly letter')
+
+telegramCommand
+  .command('connect')
+  .description(
+    "Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a new link replaces the previous unused one"
+  )
+  .option('--wait', 'print the link on stderr and wait until the user presses Start in the bot (up to 15 minutes)')
+  .action(
+    run(
+      async (o: { wait?: boolean }) => {
+        const state = await telegramState('/api/knowledge/telegram/link', 'POST')
+
+        if (!o.wait || !state.link) return state
+        console.error(`Open in Telegram and press Start: ${printable(state.link.url)}`)
+
+        return await waitTelegram(Date.parse(state.link.expiresAt))
+      },
+      view(text.telegramSchema, text.telegram)
+    )
+  )
+
+telegramCommand
+  .command('status')
+  .description('Whether Telegram is linked, and its mailings')
+  .option('--wait', 'wait until Telegram is linked (up to 15 minutes), after the user got a link from telegram connect')
+  .action(
+    run(
+      async (o: { wait?: boolean }) => {
+        const state = await telegramState('/api/knowledge/telegram', 'GET')
+
+        return o.wait && !state.linked ? await waitTelegram(Date.now() + 15 * 60_000) : state
+      },
+      view(text.telegramSchema, text.telegram)
+    )
+  )
+
 program
   .command('feed')
   .description('Get personalized recommendations')

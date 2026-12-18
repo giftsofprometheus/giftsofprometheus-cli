@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- `telegram connect`: a one-time link (15 minutes) that links the user's Telegram to the project's bot when they open it in Telegram and press Start; linking turns on project news and the weekly letter in Telegram, and a new link replaces the previous unused one. `--wait` prints the link on stderr and waits until the bot reports the link. `telegram status [--wait]`: whether Telegram is linked, and its mailings (giftsofprometheus GOP-197).
+- Skill: a new Telegram section: offer the bot only when the user asks about mailings or Telegram, check the status before a link, unlinking stays in the bot and on the site.
+- Release after the service answers `/api/knowledge/telegram`.
+
 ## 0.14.0
 
 - `inbox`: the agent inbox, a channel of the project's mailings (project news, the weekly letter) for a user who subscribed to it (giftsofprometheus ADR-0030). `inbox` returns the unread messages and the service marks them read; `--include-read` adds the last 10 read ones. `inbox subscribe` and `inbox unsubscribe` (`--mailing updates|digest|all`) switch only this channel. `inbox` is never repeated after a gateway error or a lost connection, as the service may have marked the messages read; the error then points to `--include-read`.

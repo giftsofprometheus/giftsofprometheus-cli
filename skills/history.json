@@ -138,5 +138,10 @@
     "version": "0.14.0",
     "hash": "35ba9e79aba0be48",
     "description": "description: Find AI engineering talks from conferences around the world with Russian summaries, read their full transcripts, and manage the signed-in user's favorites, interests and personal feed through the giftsofprometheus CLI, and build a starting profile in the chat, and publish an answer as a page on the site. Use when the user asks for talks, speakers or transcripts on an AI engineering topic, wants to save, list or remove favorites on Gifts of Prometheus, or asks to publish or share an answer, or to check or subscribe to messages of Gifts of Prometheus for the agent."
+  },
+  {
+    "version": "0.15.0",
+    "hash": "308f41db6069584c",
+    "description": "description: Find AI engineering talks from conferences around the world with Russian summaries, read their full transcripts, and manage the signed-in user's favorites, interests and personal feed through the giftsofprometheus CLI, and build a starting profile in the chat, and publish an answer as a page on the site. Use when the user asks for talks, speakers or transcripts on an AI engineering topic, wants to save, list or remove favorites on Gifts of Prometheus, or asks to publish or share an answer, or to check or subscribe to messages of Gifts of Prometheus for the agent, or to get its mailings in Telegram."
   }
 ]

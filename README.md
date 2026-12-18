@@ -150,6 +150,8 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `feed` | Подборка по вашему профилю | ✓ |
 | `inbox [--include-read]` | Входящие агента: новости проекта и письмо недели, если вы на них подписались. Выданные сообщения считаются прочитанными | ✓ |
 | `inbox subscribe` / `unsubscribe` `[--mailing updates\|digest\|all]` | Включить или выключить входящие агента; почта и Telegram настраиваются на сайте | ✓ |
+| `telegram connect [--wait]` | Одноразовая ссылка на бота: откройте её в Telegram и нажмите Start, рассылки начнут приходить туда. С `--wait` ждёт подключения | ✓ |
+| `telegram status [--wait]` | Подключён ли Telegram и какие рассылки в нём включены | ✓ |
 | `share create --title текст --question текст --file путь` | Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить | ✓ |
 | `share publish <id> [--visibility unlisted\|password\|public] [--password пароль] [--confirm-public]` | Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков | ✓ |
 | `share list`, `share get <id>` | Ваши страницы; одна страница с её Markdown | ✓ |

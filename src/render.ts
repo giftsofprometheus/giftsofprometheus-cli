@@ -606,3 +606,20 @@ export const subscriptionSchema = z.object({ subscribed: subscribedSchema })
 
 export const subscription = (value: z.infer<typeof subscriptionSchema>) =>
   `Agent inbox: project news ${value.subscribed.updates ? 'on' : 'off'}, weekly letter ${value.subscribed.digest ? 'on' : 'off'}.`
+
+export const telegramSchema = z.object({
+  linked: z.object({ username: z.string().nullable(), mailings: subscribedSchema }).nullable(),
+  link: z.object({ url: z.string(), expiresAt: z.string() }).nullable(),
+})
+
+export function telegram(value: z.infer<typeof telegramSchema>) {
+  if (value.linked) {
+    const who = value.linked.username ? ` as @${printable(value.linked.username)}` : ''
+
+    return `Telegram is linked${who}: project news ${value.linked.mailings.updates ? 'on' : 'off'}, weekly letter ${value.linked.mailings.digest ? 'on' : 'off'}. Unlink on https://giftsofprometheus.com/account or in the bot.`
+  }
+
+  if (!value.link) return 'Telegram is not linked.'
+
+  return `Open this link in Telegram and press Start (it works once, for 15 minutes):\n${printable(value.link.url)}\nLinking turns on project news and the weekly letter in Telegram.`
+}

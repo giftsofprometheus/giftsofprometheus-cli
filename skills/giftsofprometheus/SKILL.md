@@ -1,6 +1,6 @@
 ---
 name: giftsofprometheus
-description: Find AI engineering talks from conferences around the world with Russian summaries, read their full transcripts, and manage the signed-in user's favorites, interests and personal feed through the giftsofprometheus CLI, and build a starting profile in the chat, and publish an answer as a page on the site. Use when the user asks for talks, speakers or transcripts on an AI engineering topic, wants to save, list or remove favorites on Gifts of Prometheus, or asks to publish or share an answer, or to check or subscribe to messages of Gifts of Prometheus for the agent.
+description: Find AI engineering talks from conferences around the world with Russian summaries, read their full transcripts, and manage the signed-in user's favorites, interests and personal feed through the giftsofprometheus CLI, and build a starting profile in the chat, and publish an answer as a page on the site. Use when the user asks for talks, speakers or transcripts on an AI engineering topic, wants to save, list or remove favorites on Gifts of Prometheus, or asks to publish or share an answer, or to check or subscribe to messages of Gifts of Prometheus for the agent, or to get its mailings in Telegram.
 allowed-tools: Bash(giftsofprometheus:*)
 ---
 
@@ -8,7 +8,7 @@ allowed-tools: Bash(giftsofprometheus:*)
 
 [Gifts of Prometheus](https://giftsofprometheus.com) is a catalog of AI conference talks with Russian titles and summaries. The `giftsofprometheus` CLI reads it and acts for the signed-in user.
 
-Where to look: a question about talks → Read, Answer. "Publish / share this" → Share an answer. A new user or "what to watch" → Onboarding. Save, react, interests → Change. Messages of the project, or `Inbox:` on stderr → Inbox.
+Where to look: a question about talks → Read, Answer. "Publish / share this" → Share an answer. A new user or "what to watch" → Onboarding. Save, react, interests → Change. Messages of the project, or `Inbox:` on stderr → Inbox. Mailings in Telegram → Telegram.
 
 ## Setup
 
@@ -118,6 +118,21 @@ giftsofprometheus --json inbox unsubscribe [--mailing updates|digest|all]
 - The first time you relay messages in a conversation, add in one clause that the user can ask you to stop them.
 - Run `inbox subscribe` or `inbox unsubscribe` only when the user asks ("присылай новости проекта сюда", "не присылай"). They change only this channel; email and Telegram are set on https://giftsofprometheus.com/account.
 - When the user asks to check the inbox regularly, offer a daily task of an agent that reports to them: in Claude Code `/schedule`, in Codex an automation, with the prompt "run giftsofprometheus --json inbox; if messages is empty, say nothing; otherwise relay them". Do not set up a job without an agent (cron): reading marks the messages read, and nobody would relay them. Set it up only after the user agreed to the exact schedule.
+
+## Telegram
+
+The project's bot sends project news and the weekly letter to Telegram. The user links it by opening a one-time link in Telegram and pressing Start.
+
+```bash
+giftsofprometheus --json telegram status          # linked or not, and its mailings
+giftsofprometheus --json telegram connect         # a one-time link for 15 minutes; a new link replaces the previous unused one
+giftsofprometheus --json telegram status --wait   # waits until the user pressed Start (up to 15 minutes)
+```
+
+- Offer it only when the user asks about mailings, news of the project or Telegram. Do not suggest it on your own.
+- Run `telegram status` first; if Telegram is linked, say so instead of making a link.
+- Give the link to the user in one line: open it in Telegram and press Start; linking turns on both mailings in Telegram. Then run `telegram status --wait`, or `telegram status` once the user says they pressed it.
+- Switching mailings off and unlinking are done in the bot or on https://giftsofprometheus.com/account, not by you.
 
 ## Share an answer
 
