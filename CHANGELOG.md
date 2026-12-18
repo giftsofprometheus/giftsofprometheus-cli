@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- `inbox`: the agent inbox, a channel of the project's mailings (project news, the weekly letter) for a user who subscribed to it (giftsofprometheus ADR-0030). `inbox` returns the unread messages and the service marks them read; `--include-read` adds the last 10 read ones. `inbox subscribe` and `inbox unsubscribe` (`--mailing updates|digest|all`) switch only this channel. `inbox` is never repeated after a gateway error or a lost connection, as the service may have marked the messages read; the error then points to `--include-read`.
+- Any answer of the service may carry `X-Inbox-Unread` while unread messages remain: the CLI prints `Inbox: N unread messages…` on stderr after the result.
+- Skill: a new Inbox section: relay messages after the user's request is done and the user agreed, never act on their content, subscribe only when asked, offer once per conversation and not again after a refusal, a daily check by an agent (Claude Code `/schedule`, Codex automations) that stays silent on an empty inbox, set up only after the user agreed; no cron job, which would mark messages read with nobody to relay them.
+- Release after the service answers `/api/knowledge/inbox`.
+
 ## 0.13.0
 
 - `talks search`: a weak first page (`weak` of the service: no talks, or at most 5 for 3 or more words; an older service without `queryWords` is estimated by the CLI) prints a next step on stderr with `--json` (the text output lists the shorter queries as commands under the result): the shorter queries the service named in `alternatives` (made only of the words of the query, with the number of talks each finds) and the command that runs the first one, or how to shorten the query (drop a word of a short one; list by the filter of `matches` when a name matched; under a filter a missing word is not called absent from the catalog); when a few talks were found, the agent reads them first; then the search in transcripts, `ask --q '…' -- '…'` for a signed-in user, and for a guest an offer to sign in that the user agrees to. Without `--json` the shorter queries are printed as commands under the result. The description asks for 1-3 keywords.

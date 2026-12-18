@@ -561,3 +561,48 @@ export function shareList(value: z.infer<typeof shareListSchema>, empty: string)
     )
     .join('\n')
 }
+
+const inboxMessageSchema = z.object({
+  id: z.string(),
+  mailing: z.enum(['digest', 'updates']),
+  title: z.string(),
+  body: z.string(),
+  sentAt: z.string(),
+})
+
+const subscribedSchema = z.object({ digest: z.boolean(), updates: z.boolean() })
+
+export const inboxSchema = z.object({
+  note: z.string(),
+  subscribed: subscribedSchema,
+  messages: z.array(inboxMessageSchema),
+  remaining: z.number(),
+  recent: z.array(inboxMessageSchema).default([]),
+})
+
+const mailingNames = { digest: 'Weekly letter', updates: 'Project news' } as const
+
+const inboxMessage = (message: z.infer<typeof inboxMessageSchema>) =>
+  [
+    `${bold(printable(message.title))} ${dim(`— ${mailingNames[message.mailing]}, ${printable(message.sentAt.slice(0, 10))}`)}`,
+    printableLines(message.body),
+  ].join('\n')
+
+export function inbox(value: z.infer<typeof inboxSchema>) {
+  const off = !value.subscribed.digest && !value.subscribed.updates
+  const lines = [dim(printable(value.note))]
+
+  if (value.messages.length) lines.push('', ...value.messages.flatMap(message => [inboxMessage(message), '']))
+  else lines.push('', off ? 'The inbox is off. Turn it on with: inbox subscribe' : 'No unread messages.')
+
+  if (value.remaining) lines.push(dim(`${value.remaining} more unread: run inbox again.`))
+
+  if (value.recent.length) lines.push('', bold('Read before:'), '', ...value.recent.flatMap(message => [inboxMessage(message), '']))
+
+  return lines.join('\n').trimEnd()
+}
+
+export const subscriptionSchema = z.object({ subscribed: subscribedSchema })
+
+export const subscription = (value: z.infer<typeof subscriptionSchema>) =>
+  `Agent inbox: project news ${value.subscribed.updates ? 'on' : 'off'}, weekly letter ${value.subscribed.digest ? 'on' : 'off'}.`

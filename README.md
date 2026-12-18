@@ -148,6 +148,8 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `profile get` | Ваши интересы, темы из вашей активности и текущая задача | ✓ |
 | `profile update [--interest тема=уровень] [--remove-interest тема] [--query-text текст]` | Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется | ✓ |
 | `feed` | Подборка по вашему профилю | ✓ |
+| `inbox [--include-read]` | Входящие агента: новости проекта и письмо недели, если вы на них подписались. Выданные сообщения считаются прочитанными | ✓ |
+| `inbox subscribe` / `unsubscribe` `[--mailing updates\|digest\|all]` | Включить или выключить входящие агента; почта и Telegram настраиваются на сайте | ✓ |
 | `share create --title текст --question текст --file путь` | Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить | ✓ |
 | `share publish <id> [--visibility unlisted\|password\|public] [--password пароль] [--confirm-public]` | Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков | ✓ |
 | `share list`, `share get <id>` | Ваши страницы; одна страница с её Markdown | ✓ |
