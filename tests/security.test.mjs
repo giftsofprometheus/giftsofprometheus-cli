@@ -286,7 +286,8 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
     await writeFile(join(directory, 'credentials.json'), JSON.stringify({ base: h.base, token: 'tok' }))
     const finished = await h.cli(['onboarding', 'finish'])
     assert.equal(finished.code, 0, finished.stdout)
-    const saved = h.requests.at(-1)
+    // finish then reads the mailings for its offer; the save is the last request to the onboarding
+    const saved = h.requests.findLast(r => r.path === '/api/knowledge/onboarding')
     assert.equal(saved.authorization, 'Bearer tok')
     assert.equal(saved.body.draftId, started.draftId)
     assert.equal(saved.body.queryText, 'build agents')

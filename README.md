@@ -149,9 +149,11 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `profile update [--interest тема=уровень] [--remove-interest тема] [--query-text текст]` | Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется | ✓ |
 | `feed` | Подборка по вашему профилю | ✓ |
 | `inbox [--include-read]` | Входящие агента: новости проекта и письмо недели, если вы на них подписались. Выданные сообщения считаются прочитанными | ✓ |
-| `inbox subscribe` / `unsubscribe` `[--mailing updates\|digest\|all]` | Включить или выключить входящие агента; почта и Telegram настраиваются на сайте | ✓ |
+| `inbox subscribe` / `unsubscribe` `[--mailing updates\|digest\|all]` | Включить или выключить входящие агента; почта — `mailings set`, Telegram — `telegram connect` | ✓ |
 | `telegram connect [--wait]` | Одноразовая ссылка на бота: откройте её в Telegram и нажмите Start, рассылки начнут приходить туда. С `--wait` ждёт подключения | ✓ |
 | `telegram status [--wait]` | Подключён ли Telegram и какие рассылки в нём включены | ✓ |
+| `mailings` | Рассылки по каналам: почта, инбокс агента, Telegram | ✓ |
+| `mailings set <digest\|updates\|all> <on\|off> --channel email\|agent` | Включить или выключить письмо недели и новости проекта на почте или в инбоксе агента | ✓ |
 | `share create --title текст --question текст --file путь` | Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить | ✓ |
 | `share publish <id> [--visibility unlisted\|password\|public] [--password пароль] [--confirm-public]` | Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков | ✓ |
 | `share list`, `share get <id>` | Ваши страницы; одна страница с её Markdown | ✓ |

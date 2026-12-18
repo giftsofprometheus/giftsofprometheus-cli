@@ -16,6 +16,8 @@ const { version } = z.object({ version: z.string() }).parse(createRequire(import
 
 const program = new Command()
 
+const TELEGRAM_CHANNEL = 'https://t.me/giftsofprometheus'
+
 const base = (process.env.GIFTSOFPROMETHEUS_URL || 'https://giftsofprometheus.com').replace(/\/$/, '')
 
 // The CLI talks only to the public Knowledge and account APIs
@@ -1460,7 +1462,23 @@ async function onboardingFinish(o: { queryText?: string }) {
 
   await unlink(onboardingDraft).catch(() => {})
 
-  return { saved: true }
+  // The mailings as they are now, for the offer after the onboarding; the profile is saved even when this read fails
+  const mailings = await request('/api/knowledge/mailings', 'GET')
+    .then(data => text.mailingsSchema.parse(data))
+    .catch(() => null)
+
+  return { saved: true, mailings }
+}
+
+/** After the onboarding: the mailings and their channels as they are now, and what else the project has */
+function onboardingSaved(value: { mailings: z.infer<typeof text.mailingsSchema> | null }) {
+  return [
+    `Saved to your account. Recommendations: ${cmd()} feed`,
+    ...(value.mailings ? ['', text.mailings(value.mailings)] : []),
+    '',
+    `The weekly letter is a selection of new talks for the user's interests. Channels: ${cmd()} mailings set digest on|off --channel email|agent, ${cmd()} telegram connect.`,
+    `Also: answers published as pages (${cmd()} share), AI conference calendar ${base}/events, articles ${base}/articles, docs ${base}/docs, Telegram channel ${TELEGRAM_CHANNEL}.`,
+  ].join('\n')
 }
 
 const onboarding = program.command('onboarding').description('Build a starting profile: pick topics, judge a deck of talks, save it to the account')
@@ -1505,7 +1523,7 @@ onboarding
   .command('finish')
   .description('Save the draft to the signed-in account')
   .option('--query-text <text>', 'replace the query text kept in the draft')
-  .action(run(onboardingFinish, () => `Saved to your account. Recommendations: ${cmd()} feed`))
+  .action(run(onboardingFinish, view(z.object({ saved: z.literal(true), mailings: text.mailingsSchema.nullable() }), onboardingSaved)))
 
 // ── inbox: the project's mailings for the agent, by the user's subscription (giftsofprometheus ADR-0030) ──
 
@@ -1546,7 +1564,7 @@ const switchInbox = (on: boolean) => (o: { mailing: string }) => {
 inbox
   .command('subscribe')
   .description(
-    'Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email and Telegram are set on the site)'
+    'Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email: mailings set, Telegram: telegram connect)'
   )
   .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
   .action(run(switchInbox(true), view(text.subscriptionSchema, text.subscription)))
@@ -1556,6 +1574,34 @@ inbox
   .description('Turn the agent inbox off')
   .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
   .action(run(switchInbox(false), view(text.subscriptionSchema, text.subscription)))
+
+// ── mailings: the project's mailings by channel (giftsofprometheus GOP-198) ──
+
+const mailingsCommand = program
+  .command('mailings')
+  .description('Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram')
+  .action(run(async () => text.mailingsSchema.parse(await request('/api/knowledge/mailings', 'GET')), view(text.mailingsSchema, text.mailings)))
+
+mailingsCommand
+  .command('set')
+  .description('Turn a mailing on or off by email or in the agent inbox (Telegram: telegram connect)')
+  .argument('<mailing>', 'digest (weekly letter), updates (project news) or all')
+  .argument('<state>', 'on or off')
+  .option('--channel <channel>', 'email or agent', 'email')
+  .action(
+    run(
+      async (mailing: string, state: string, o: { channel: string }) => {
+        const input = z
+          .object({ mailing: inboxMailing, on: z.enum(['on', 'off']).transform(value => value === 'on'), channel: z.enum(['email', 'agent']) })
+          .safeParse({ mailing, on: state, channel: o.channel })
+
+        if (!input.success) throw new ApiError('Use: mailings set <digest|updates|all> <on|off> [--channel email|agent]')
+
+        return request('/api/knowledge/mailings', 'POST', input.data)
+      },
+      view(text.mailingSetSchema, text.mailingSet)
+    )
+  )
 
 // ── telegram: the Telegram bot of the project's mailings, linked by the user in Telegram (giftsofprometheus GOP-197) ──
 

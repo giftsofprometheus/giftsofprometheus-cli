@@ -623,3 +623,25 @@ export function telegram(value: z.infer<typeof telegramSchema>) {
 
   return `Open this link in Telegram and press Start (it works once, for 15 minutes):\n${printable(value.link.url)}\nLinking turns on project news and the weekly letter in Telegram.`
 }
+
+const onOff = (switches: z.infer<typeof subscribedSchema>) => `weekly letter ${switches.digest ? 'on' : 'off'}, project news ${switches.updates ? 'on' : 'off'}`
+
+export const mailingsSchema = z.object({
+  email: subscribedSchema,
+  agent: subscribedSchema,
+  telegram: z.union([z.null(), z.object({ linked: z.literal(false) }), z.object({ linked: z.literal(true), mailings: subscribedSchema })]),
+})
+
+/** Every channel of the mailings; Telegram only when the service has it */
+export function mailings(value: z.infer<typeof mailingsSchema>) {
+  const lines = [`Email: ${onOff(value.email)}.`, `Agent inbox: ${onOff(value.agent)}.`]
+
+  if (value.telegram?.linked) lines.push(`Telegram: ${onOff(value.telegram.mailings)}.`)
+  else if (value.telegram) lines.push('Telegram: not linked (telegram connect).')
+
+  return lines.join('\n')
+}
+
+export const mailingSetSchema = z.object({ channel: z.enum(['email', 'agent']), subscribed: subscribedSchema })
+
+export const mailingSet = (value: z.infer<typeof mailingSetSchema>) => `${value.channel === 'email' ? 'Email' : 'Agent inbox'}: ${onOff(value.subscribed)}.`

@@ -4,7 +4,10 @@
 
 - `telegram connect`: a one-time link (15 minutes) that links the user's Telegram to the project's bot when they open it in Telegram and press Start; linking turns on project news and the weekly letter in Telegram, and a new link replaces the previous unused one. `--wait` prints the link on stderr and waits until the bot reports the link. `telegram status [--wait]`: whether Telegram is linked, and its mailings (giftsofprometheus GOP-197).
 - Skill: a new Telegram section: offer the bot only when the user asks about mailings or Telegram, check the status before a link, unlinking stays in the bot and on the site.
-- Release after the service answers `/api/knowledge/telegram`.
+- `mailings`: every mailing switch of the user by channel (email, agent inbox, Telegram). `mailings set <digest|updates|all> <on|off> --channel email|agent` switches the letters by email or the agent inbox (giftsofprometheus GOP-198).
+- `onboarding finish` returns `mailings` (null when they could not be read), and the text output names the channels of the weekly letter and what else the project has.
+- Skill: after `onboarding finish` the agent says where the weekly letter comes now and asks once whether to keep it, turn it off, or also get it in Telegram or through the agent; it switches only what the user chose (`mailings set digest … --channel email|agent`, `telegram connect` after saying the bot turns on both mailings) and reads `mailings` when the answer lacks them. Then it names the publishing of answers, the conference calendar, articles and the Telegram channel in one line. `inbox subscribe` now points to `mailings set` for email.
+- Release after the service answers `/api/knowledge/telegram` and `/api/knowledge/mailings`.
 
 ## 0.14.0
 
