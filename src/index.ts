@@ -193,7 +193,11 @@ async function request(
 
     const data = await response.json().catch(() => ({}))
 
-    if (response.ok) return data
+    if (response.ok) {
+      inboxHint(response.headers.get('X-Inbox-Unread'))
+
+      return data
+    }
 
     const failure = z
       .object({
@@ -258,6 +262,14 @@ const hints: Array<{ json: string; human: string | null }> = []
 
 /** `human` replaces the line for a person; null shows nothing, when the text output already says it */
 const hint = (json: string, human: string | null = json) => hints.push({ json, human: human === null ? null : printable(human) })
+
+/** `X-Inbox-Unread` of an answer: the service tells of unread messages of the agent inbox at most once a day */
+function inboxHint(header: string | null) {
+  const unread = Number(header)
+
+  if (!header || !Number.isSafeInteger(unread) || unread < 1 || unread > 10_000) return
+  hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
+}
 
 // JSON.stringify escapes C0 control characters but not DEL and C1; a person's terminal would interpret those
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
@@ -1494,6 +1506,38 @@ onboarding
   .description('Save the draft to the signed-in account')
   .option('--query-text <text>', 'replace the query text kept in the draft')
   .action(run(onboardingFinish, () => `Saved to your account. Recommendations: ${cmd()} feed`))
+
+// ── inbox: the project's mailings for the agent, by the user's subscription (giftsofprometheus ADR-0030) ──
+
+const inbox = program
+  .command('inbox')
+  .description('Read unread messages of the agent inbox: project news and the weekly letter the user subscribed to; returned messages count as read')
+  .option('--include-read', 'also show the last 10 messages read before')
+  .action(run((o: { includeRead?: boolean }) => request(`/api/knowledge/inbox${o.includeRead ? '?include_read=1' : ''}`), view(text.inboxSchema, text.inbox)))
+
+const inboxMailing = z.enum(['updates', 'digest', 'all'])
+
+const switchInbox = (on: boolean) => (o: { mailing: string }) => {
+  const mailing = inboxMailing.safeParse(o.mailing)
+
+  if (!mailing.success) throw new ApiError('--mailing is updates, digest or all')
+
+  return request('/api/knowledge/inbox/subscription', 'POST', { on, mailing: mailing.data })
+}
+
+inbox
+  .command('subscribe')
+  .description(
+    'Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email and Telegram are set on the site)'
+  )
+  .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
+  .action(run(switchInbox(true), view(text.subscriptionSchema, text.subscription)))
+
+inbox
+  .command('unsubscribe')
+  .description('Turn the agent inbox off')
+  .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
+  .action(run(switchInbox(false), view(text.subscriptionSchema, text.subscription)))
 
 program
   .command('feed')
