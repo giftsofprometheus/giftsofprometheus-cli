@@ -169,7 +169,7 @@ test('without --json commands print text for a person; with --json the same comm
     ])
     assert.equal(
       weakGuest.stderr,
-      "Next: no talk has every word; shorter queries from these words: 'flaky evals' (7), 'retry budget llm' (6); run giftsofprometheus talks search -- 'flaky evals'. Then, a task or a question is searched in the transcripts (ask), which needs sign-in: tell the user in one line and offer it; do not start login without their agreement.\n"
+      "Next: no talk has every word; shorter queries from these words: 'flaky evals' (7), 'retry budget llm' (6); run giftsofprometheus talks search -- 'flaky evals'. Then, a task or a question is searched in the transcripts (ask), which needs sign-in: tell the user in one line and offer it; do not start login without their agreement. Last, if the catalog lacks the topic, offer to send it to the editor (suggest, which needs sign-in) and send only the text the user agreed to.\n"
     )
     // A few talks are read first; the service, not a split of the query, decides that a result is weak
     assert.match(
@@ -256,7 +256,7 @@ test('without --json commands print text for a person; with --json the same comm
     const weakMember = await h.cli(['--json', 'talks', 'search', 'flaky retry budget llm evals pipeline'])
     assert.match(
       weakMember.stderr,
-      /Then, a task or a question is searched in the transcripts: giftsofprometheus ask --q '<in the user language>' -- '<the core in English>'\.\n$/
+      /Then, a task or a question is searched in the transcripts: giftsofprometheus ask --q '<in the user language>' -- '<the core in English>'\. Last, if the catalog lacks the topic, offer to send it to the editor \(giftsofprometheus suggest --query 'flaky retry budget llm evals pipeline' -- '<the request in the user words>'\) and send only the text the user agreed to\.\n$/
     )
     // The suggested command parses: it reaches the service (404 of the stub), not a usage error
     const suggested = await h.cli(['--json', 'ask', '--q', 'по-русски', '--', 'the core in English'])

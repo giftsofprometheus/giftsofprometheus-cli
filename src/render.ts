@@ -612,6 +612,12 @@ export const telegramSchema = z.object({
   link: z.object({ url: z.string(), expiresAt: z.string() }).nullable(),
 })
 
+export const suggestedSchema = z.object({ id: z.number() })
+
+export function suggested(value: z.infer<typeof suggestedSchema>) {
+  return `Sent to the editor (request ${value.id}). The editor reads every request personally; an answer, if any, comes by email.`
+}
+
 export function telegram(value: z.infer<typeof telegramSchema>) {
   if (value.linked) {
     const who = value.linked.username ? ` as @${printable(value.linked.username)}` : ''
