@@ -1,4 +1,4 @@
-// Who reads the output and in which form: JSON for an agent or a pipe, text for a person in a terminal (GOP-205)
+// Who reads the output and in which form: JSON for an agent or a pipe, text for a person in a terminal
 
 /**
  * Variables that coding agents set in the shells they run, and the name each one stands for. `CURSOR_TRACE_ID` is not
@@ -18,6 +18,7 @@ const AGENT_VARIABLES: ReadonlyArray<readonly [string, string]> = [
   ['AUGMENT_AGENT', 'augment'],
   ['ANTIGRAVITY_AGENT', 'antigravity'],
   ['COPILOT_MODEL', 'copilot'],
+  ['COPILOT_ALLOW_ALL', 'copilot'],
   ['GROK_AGENT', 'grok'],
   ['AI_AGENT', 'agent'],
 ]
@@ -40,6 +41,13 @@ export function detectAgent(env: Env): DetectedAgent {
 
   return env.GOP_AGENT === '1' ? { agent: true, source: 'GOP_AGENT' } : { agent: false }
 }
+
+/**
+ * A person can answer a prompt in this process: no agent runs it and stdin and stderr are terminals. Apart from the output
+ * mode: an agent in a terminal that asked for text is still an agent.
+ */
+export const personAtTerminal = (env: Env, stdinIsTerminal: boolean, stderrIsTerminal: boolean) =>
+  !detectAgent(env).agent && stdinIsTerminal && stderrIsTerminal
 
 export type OutputMode = 'json' | 'text'
 

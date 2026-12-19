@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtemp } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { detectAgent, resolveOutput } from '../dist/output.js'
+import { detectAgent, personAtTerminal, resolveOutput } from '../dist/output.js'
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
@@ -25,6 +25,7 @@ const AGENT_VARIABLES = [
   'AUGMENT_AGENT',
   'ANTIGRAVITY_AGENT',
   'COPILOT_MODEL',
+  'COPILOT_ALLOW_ALL',
   'GROK_AGENT',
   'AI_AGENT',
   'GOP_AGENT',
@@ -119,5 +120,74 @@ test('a pipe and an agent get JSON without --json; --text and -o text give text;
     assert.match(wrong.stdout + wrong.stderr, /GOP_OUTPUT.*Allowed choices are text, json/)
   } finally {
     await server.close()
+  }
+})
+
+test('a person at a terminal is decided apart from the output mode', () => {
+  assert.equal(personAtTerminal({}, true, true), true)
+  assert.equal(personAtTerminal({ CLAUDECODE: '1' }, true, true), false)
+  assert.equal(personAtTerminal({ COPILOT_ALLOW_ALL: 'true' }, true, true), false)
+  assert.equal(personAtTerminal({}, false, true), false)
+  assert.equal(personAtTerminal({ CLAUDECODE: '1', GOP_AGENT: '0' }, true, true), true)
+})
+
+const hasScript = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
+
+// `script` gives the CLI a terminal on stdin, stdout and stderr, as an agent that runs commands in a PTY does
+async function inTerminal(base, args, env) {
+  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-output-'))
+  const command = [process.execPath, executable, ...args].join(' ')
+
+  return new Promise((resolve, reject) => {
+    const child = spawn('script', ['-qec', command, '/dev/null'], {
+      env: {
+        ...clean,
+        GIFTSOFPROMETHEUS_URL: base,
+        XDG_CONFIG_HOME: config,
+        GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+        GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+        ...env,
+      },
+      timeout: 10000,
+    })
+
+    let output = ''
+    child.stdout.on('data', chunk => (output += chunk))
+    child.on('error', reject)
+    child.on('close', code => resolve({ code, output }))
+  })
+}
+
+test('an agent in a terminal that asked for text gets no browser sign-in on 401', { skip: !hasScript }, async () => {
+  const paths = []
+
+  const server = createServer((request, response) => {
+    paths.push(request.url)
+    response.setHeader('Content-Type', 'application/json')
+    response.statusCode = request.url.startsWith('/api/auth/device/') ? 500 : 401
+    response.end(JSON.stringify({ error: 'login_required', message: 'Sign in first' }))
+  })
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+
+  try {
+    const agent = await inTerminal(base, ['--text', 'favorites', 'list'], { CLAUDECODE: '1' })
+    assert.notEqual(agent.code, 0)
+    assert.equal(
+      paths.some(path => path.startsWith('/api/auth/device/')),
+      false,
+      agent.output
+    )
+
+    // The same terminal without an agent does start the sign-in, so the terminal is real
+    paths.length = 0
+    await inTerminal(base, ['--text', 'favorites', 'list'], {})
+    assert.equal(
+      paths.some(path => path.startsWith('/api/auth/device/')),
+      true
+    )
+  } finally {
+    await new Promise(resolve => server.close(resolve))
   }
 })

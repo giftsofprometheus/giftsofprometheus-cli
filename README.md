@@ -93,7 +93,7 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 Для поиска докладов AI-конференций и их транскриптов используй `giftsofprometheus`. Перед первым использованием выполни `giftsofprometheus skill` и следуй инструкции.
 ```
 
-`giftsofprometheus skill` печатает skill той же версии, что и установленный CLI, а `giftsofprometheus skill --path` — путь к его папке, чтобы сделать ссылку.
+`giftsofprometheus skill` печатает skill той же версии, что и установленный CLI, а `giftsofprometheus skill --path` — путь к его папке, чтобы сделать ссылку. Обе команды печатают Markdown и путь как есть, даже с `--json`.
 
 Примеры запросов агенту:
 

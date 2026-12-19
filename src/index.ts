@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import * as text from './render.js'
 import { printable } from './render.js'
-import { detectAgent, OUTPUT_MODES, resolveOutput, type Output, type OutputMode } from './output.js'
+import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
 
@@ -322,9 +322,9 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
 
 // What an agent must do on 401. It is in the error itself, so an agent without the skill also knows to sign the user in
 const SIGN_IN_STEPS =
-  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher and --json, give the user verificationUrl and userCode in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.'
+  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher, give the user the link and the code in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.'
 
-const interactive = () => !jsonMode() && Boolean(process.stdin.isTTY && process.stderr.isTTY)
+const interactive = () => !jsonMode() && personAtTerminal(process.env, Boolean(process.stdin.isTTY), Boolean(process.stderr.isTTY))
 
 function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, render?: Render<Args>) {
   return async (...args: Args) => {

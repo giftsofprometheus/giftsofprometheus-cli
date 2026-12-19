@@ -42,6 +42,8 @@ Update all of the following in the same change:
 
 Do not hard-wrap prose in Markdown. Do not use emojis.
 
+The README, the skill (`skills/`), new CHANGELOG sections and every text the CLI prints (help, examples, hints, errors) are public and go to users and their agents. They carry no development context: no ADR or task ids (`GOP-…`), no links or paths into the private service repository, no notes on benchmarks, evals or release order. Say what the command does and what the user or agent should do; keep the why in the pull request.
+
 The README is in Russian and also brings readers to the site. Keep it so:
 
 - Every link to giftsofprometheus.com carries `utm_source=github&utm_medium=readme&utm_campaign=cli`.
