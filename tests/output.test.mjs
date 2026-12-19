@@ -98,7 +98,7 @@ test('a pipe and an agent get JSON without --json; --text and -o text give text;
   try {
     const piped = await cli(server.base, ['talks', 'list'])
     assert.equal(piped.code, 0)
-    assert.deepEqual(JSON.parse(piped.stdout), { items: [], page: 1, totalPages: 1 })
+    assert.deepEqual(JSON.parse(piped.stdout), { items: [], page: 1, totalPages: 1, nextPage: null })
 
     for (const flag of [['--text'], ['-o', 'text'], ['--output', 'text']])
       assert.equal((await cli(server.base, [...flag, 'talks', 'list'], { CLAUDECODE: '1' })).stdout, 'No talks on this page.\n')
