@@ -13,6 +13,7 @@ import * as text from './render.js'
 import { printable } from './render.js'
 import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
 import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
+import { pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
@@ -35,6 +36,9 @@ const credentials = join(directory, 'credentials.json')
 
 // A device code started by `login --start` and not yet confirmed; it can be exchanged for a session, so it is kept like one
 const pendingLogin = join(directory, 'login.json')
+
+// A Telegram link made by `telegram connect` and not used yet, reused while it lives so a repeat never replaces the link the user has
+const pendingTelegram = join(directory, 'telegram.json')
 
 // The onboarding draft lives outside the project next to the session, so it survives `login` between `deck` and `finish`
 const onboardingDraft = join(directory, 'onboarding.json')
@@ -109,7 +113,9 @@ class ApiError extends Error {
     readonly code?: string,
     readonly nextStep?: string,
     // What `share create` found that keeps an answer from being stored: the kind, the line and a cut excerpt
-    readonly findings?: Array<{ kind: string; excerpt: string; line: number }>
+    readonly findings?: Array<{ kind: string; excerpt: string; line: number }>,
+    // The `error` of an OAuth answer (RFC 8628: authorization_pending, slow_down, access_denied, expired_token)
+    readonly oauth?: string
   ) {
     super(message)
   }
@@ -132,7 +138,7 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
 }
 
 // A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
-async function saveJson(file: string, value: Credentials | DeviceLogin | Draft | UpdateState | ClientId | SkillState | Consent) {
+async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | ClientId | SkillState | Consent) {
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const info = await lstat(directory)
 
@@ -283,7 +289,16 @@ async function request(
       ? listed.data.findings.map(found => ({ kind: printable(found.kind), excerpt: printable(found.excerpt), line: found.line }))
       : undefined
 
-    throw new ApiError(printable(message).slice(0, 500), response.status, code === undefined ? undefined : printable(code).slice(0, 100), nextStep, findings)
+    const oauth = failure.success ? failure.data.error?.slice(0, 100) : undefined
+
+    throw new ApiError(
+      printable(message).slice(0, 500),
+      response.status,
+      code === undefined ? undefined : printable(code).slice(0, 100),
+      nextStep,
+      findings,
+      oauth
+    )
   }
 }
 
@@ -392,7 +407,7 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
         if (!(e instanceof ApiError && e.status === 401 && interactive())) throw e
         const device = await startLogin()
         console.error(`Sign-in needed. Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
-        await waitLogin(device)
+        await waitLogin(device, Infinity)
         console.error(text.signedIn({ signedIn: true }))
         resultExit = EXIT.ok
         out(await fn(...args), render, args)
@@ -777,7 +792,7 @@ async function updateNotice() {
   } catch {}
 }
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 /** The parser of a repeatable option: every value it is given, in order. `commands` names such options as repeatable */
 const collect = (value: string, previous: string[]) => [...previous, value]
@@ -827,33 +842,69 @@ async function startLogin(): Promise<DeviceLogin> {
   return { base, deviceCode: data.device_code, userCode: data.user_code, interval: data.interval ?? 5, deadline: Date.now() + (data.expires_in ?? 900) * 1000 }
 }
 
+/** `--timeout` of a wait in seconds, or the default limit */
+function waitLimitMs(timeout: string | undefined) {
+  if (timeout === undefined) return WAIT_LIMIT_S * 1000
+  const seconds = Number(timeout)
+
+  if (!/^\d+$/.test(timeout) || seconds < 1 || seconds > WAIT_LIMIT_MAX_S)
+    throw new UsageError(`--timeout is a number of seconds from 1 to ${WAIT_LIMIT_MAX_S}`)
+
+  return seconds * 1000
+}
+
+const loginWait = () => `${cmd()}${jsonMode() ? ' --json' : ''} login --wait`
+
 /**
  * The link and the code, and what an agent does next: an agent that goes straight to `login --wait` leaves the user without
- * the code, since many chats show the agent's text only when its turn ends (GOP-203)
+ * the code, since many chats show the agent's text only when its turn ends (GOP-203). `verificationUrl`, `userCode` and
+ * `expiresIn` are the fields of 0.17 under their old names.
  */
 const loginPrompt = (device: DeviceLogin) => ({
+  ...pendingDocument(
+    verificationUrl(device.userCode).href,
+    device.userCode,
+    device.deadline,
+    `Give the user ${jsonMode() ? 'url and code' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${loginWait()}\` (it waits for the confirmation), then repeat the command that needed the account.`
+  ),
   verificationUrl: verificationUrl(device.userCode).href,
   userCode: device.userCode,
   expiresIn: Math.max(0, Math.round((device.deadline - Date.now()) / 1000)),
-  nextStep: `Give the user ${jsonMode() ? 'verificationUrl and userCode' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${cmd()}${jsonMode() ? ' --json' : ''} login --wait\` (it waits for the confirmation), then repeat the command that needed the account.`,
 })
 
-/** Without a flag: start and wait in one run. `--start` returns the link at once so an agent can show it; `--wait` finishes that login */
-async function login(options: { start?: boolean; wait?: boolean }) {
+/** The pending login while it lives long enough to be confirmed; an expired one is removed */
+async function livingLogin(): Promise<DeviceLogin | null> {
+  const device = await readState(pendingLogin, deviceLoginSchema)
+
+  if (device && reusable(device.deadline)) return device
+
+  if (device) await unlink(pendingLogin).catch(() => {})
+
+  return null
+}
+
+/**
+ * Without a flag: start and wait in one run, for a person. `--start` returns the link at once so an agent can show it, and
+ * a repeat returns the same link and code while they live; `--wait` waits for that login at most `--timeout` seconds.
+ */
+async function login(options: { start?: boolean; wait?: boolean; timeout?: string }) {
   if (options.start && options.wait) throw new UsageError('Use either --start or --wait')
 
+  if (options.timeout !== undefined && !options.wait) throw new UsageError('--timeout goes with --wait')
+
   if (options.wait) {
+    const limitMs = waitLimitMs(options.timeout)
     const device = await readState(pendingLogin, deviceLoginSchema)
 
     // The login finished in another run: nothing to wait for
     if (!device && (await stored())) return { signedIn: true }
 
-    if (!device) throw new UsageError('No pending login: run giftsofprometheus login --start first')
+    if (!device) throw new UsageError(`No pending login: run ${cmd()} login --start first`)
 
-    return waitLogin(device)
+    return waitLogin(device, limitMs)
   }
 
-  const device = await startLogin()
+  const device = (await livingLogin()) ?? (await startLogin())
 
   if (options.start) {
     await saveJson(pendingLogin, device)
@@ -867,51 +918,96 @@ async function login(options: { start?: boolean; wait?: boolean }) {
 
   if (!jsonMode()) console.error(text.dim('Waiting for the confirmation…'))
 
-  return waitLogin(device)
+  return waitLogin(device, Infinity)
 }
 
-async function waitLogin(device: DeviceLogin) {
-  let interval = device.interval
-  const deadline = device.deadline
-  const data = { device_code: device.deviceCode }
+const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().optional() })
 
-  while (Date.now() < deadline) {
-    await sleep(interval * 1000)
-
-    try {
-      const token = z
-        .object({ access_token: z.string().min(1), expires_in: z.number().optional() })
-        .parse(
-          await request(
-            '/api/auth/device/token',
-            'POST',
-            { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: data.device_code, client_id: 'giftsofprometheus' },
-            false
-          )
+/** One poll of the device flow (RFC 8628) */
+async function pollLogin(device: DeviceLogin): Promise<Poll<z.infer<typeof tokenSchema>>> {
+  try {
+    return {
+      done: tokenSchema.parse(
+        await request(
+          '/api/auth/device/token',
+          'POST',
+          { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: device.deviceCode, client_id: 'giftsofprometheus' },
+          false
         )
-
-      await saveJson(credentials, { base, token: token.access_token })
-      await unlink(pendingLogin).catch(() => {})
-      await forgetReading()
-
-      return { signedIn: true, expiresIn: token.expires_in }
-    } catch (e) {
-      const message = e instanceof Error ? e.message : ''
-
-      // 429: a server limit on polling; back off like slow_down instead of failing a login the user may already have confirmed
-      if (/slow.down|too frequently/i.test(message) || (e instanceof ApiError && e.status === 429)) {
-        interval = Math.min(interval + 5, 60)
-        continue
-      }
-
-      if (/authorization.pending|pending/i.test(message)) continue
-      throw e
+      ),
     }
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    const said = `${e.oauth ?? ''} ${e.message}`
+
+    // 429: a server limit on polling; back off like slow_down instead of failing a login the user may already have confirmed
+    if (/slow.down|too frequently/i.test(said) || e.status === 429) return { pending: true, slowDown: true }
+
+    if (/authorization.pending|pending/i.test(said)) return { pending: true }
+
+    if (/access.denied/i.test(said)) {
+      await unlink(pendingLogin).catch(() => {})
+      throw new ApiError(
+        'The user declined the sign-in in the browser',
+        e.status,
+        'login_denied',
+        'Continue without the account; start another login only if the user asks'
+      )
+    }
+
+    if (/expired/i.test(said)) throw new LoginExpired()
+    throw e
+  }
+}
+
+async function waitLogin(device: DeviceLogin, limitMs: number) {
+  const result = await waitFor({
+    poll: () => pollLogin(device),
+    interval: device.interval,
+    expiresAt: device.deadline,
+    limitMs,
+    sleep,
+    // The longer interval is kept with the pending login, so the next wait starts with it
+    onSlowDown: async interval => saveJson(pendingLogin, { ...device, interval }).catch(() => {}),
+  }).catch(e => {
+    if (e instanceof LoginExpired) return { expired: true as const }
+    throw e
+  })
+
+  if ('done' in result) {
+    await saveJson(credentials, { base, token: result.done.access_token })
+    await unlink(pendingLogin).catch(() => {})
+    await unlink(pendingTelegram).catch(() => {})
+    await forgetReading()
+
+    return { signedIn: true, expiresIn: result.done.expires_in }
   }
 
-  await unlink(pendingLogin).catch(() => {})
-  throw new ApiError('Device code expired')
+  if ('expired' in result) {
+    await unlink(pendingLogin).catch(() => {})
+    throw new ApiError(
+      'The sign-in code expired before the user confirmed it',
+      1,
+      'login_expired',
+      `Tell the user the sign-in did not complete. Start a new one with ${cmd()} login --start only if they still want it`
+    )
+  }
+
+  // Still waiting: the same code stays valid, the next wait continues (exit 4)
+  resultExit = EXIT.pending
+
+  return {
+    ...pendingDocument(
+      verificationUrl(device.userCode).href,
+      device.userCode,
+      device.deadline,
+      `The user has not confirmed the code yet. Run \`${loginWait()}\` again to keep waiting, or give the user the link and the code once more if they lost them.`
+    ),
+  }
 }
+
+/** The device code expired on the service: the wait ends without a session */
+class LoginExpired extends Error {}
 
 async function resolveTalk(value: string) {
   return z
@@ -983,12 +1079,15 @@ program
     '--start',
     'print the confirmation link, the code and the next step, then exit: show the link and the code to the user, end the turn, then run login --wait'
   )
-  .option('--wait', 'wait for the confirmation of a login started with --start')
+  .option('--wait', 'wait for the confirmation of a login started with --start; exits 4 with the same link and code when --timeout passes first')
+  .option('--timeout <seconds>', `with --wait: how long this wait lasts, ${WAIT_LIMIT_S} by default`)
   .action(
     run(login, value => {
       const prompt = text.loginPromptSchema.safeParse(value)
 
-      return prompt.success ? text.loginPrompt(context, prompt.data) : view(text.signedInSchema, text.signedIn)(value)
+      if (prompt.success) return text.loginPrompt(context, prompt.data)
+
+      return view(text.pendingSchema, text.pending)(value) ?? view(text.signedInSchema, text.signedIn)(value)
     })
   )
 
@@ -1018,6 +1117,7 @@ program
         }
 
         await unlink(credentials).catch(() => {})
+        await unlink(pendingTelegram).catch(() => {})
         await forgetReading()
 
         return { signedOut: true }
@@ -1761,18 +1861,71 @@ mailingsCommand
 
 type TelegramState = z.infer<typeof text.telegramSchema>
 
+type TelegramLink = { base: string; url: string; expiresAt: number }
+
+const telegramLinkSchema = z.object({ base: z.string(), url: z.url().max(500), expiresAt: z.number() })
+
 const telegramState = async (path: string, method: string): Promise<TelegramState> => text.telegramSchema.parse(await request(path, method))
 
-/** Polls until the user pressed Start in the bot, up to the life of the link (15 minutes) */
-async function waitTelegram(until: number): Promise<TelegramState> {
-  while (Date.now() < until) {
-    await sleep(3000)
-    const state = await telegramState('/api/knowledge/telegram', 'GET')
+// The service has no polling interval for Telegram: a status read every few seconds
+const TELEGRAM_POLL_S = 3
 
-    if (state.linked) return state
+const telegramWait = () => `${cmd()}${jsonMode() ? ' --json' : ''} telegram status --wait`
+
+/** The link the user still has to open, in the one shape of a wait, with the fields of 0.15 (`linked`, `link`) */
+const telegramPending = (link: TelegramLink, nextStep: string) => ({
+  ...pendingDocument(link.url, null, link.expiresAt, nextStep),
+  linked: null,
+  link: { url: link.url, expiresAt: new Date(link.expiresAt).toISOString() },
+})
+
+const openLinkStep = () =>
+  `Give the user the link in one message: open it in Telegram and press Start; linking turns on project news and the weekly letter there. End your turn; when they reply, run \`${telegramWait()}\`.`
+
+/** The saved link while it lives long enough to be opened; an expired one is removed */
+async function livingTelegramLink(): Promise<TelegramLink | null> {
+  const link = await readState(pendingTelegram, telegramLinkSchema)
+
+  if (link && reusable(link.expiresAt)) return link
+
+  if (link) await unlink(pendingTelegram).catch(() => {})
+
+  return null
+}
+
+/**
+ * Waits until the user pressed Start in the bot, at most `limitMs`; the link is the saved one, when there is one. A
+ * linked Telegram is the state (exit 0); a wait that ran out is the pending link (exit 4).
+ */
+async function waitTelegram(link: TelegramLink | null, limitMs: number) {
+  const result = await waitFor<TelegramState>({
+    poll: async () => {
+      const state = await telegramState('/api/knowledge/telegram', 'GET')
+
+      return state.linked ? { done: state } : { pending: true }
+    },
+    interval: TELEGRAM_POLL_S,
+    // Without a saved link the service still has one the user may open; the wait is bounded by its limit then
+    expiresAt: link?.expiresAt ?? Date.now() + limitMs + TELEGRAM_POLL_S * 1000 + 1,
+    limitMs,
+    sleep,
+  })
+
+  if ('done' in result) {
+    await unlink(pendingTelegram).catch(() => {})
+
+    return result.done
   }
 
-  throw new ApiError('The link expired before Telegram was linked', 1, undefined, `Get a new link: ${cmd()} telegram connect`)
+  if ('expired' in result) {
+    await unlink(pendingTelegram).catch(() => {})
+    throw new ApiError('The link expired before Telegram was linked', 1, 'telegram_link_expired', `Get a new link: ${cmd()} telegram connect`)
+  }
+
+  resultExit = EXIT.pending
+  const nextStep = `Telegram is not linked yet. Run \`${telegramWait()}\` again to keep waiting.`
+
+  return link ? telegramPending(link, nextStep) : { ...pendingDocument(null, null, null, nextStep), linked: null, link: null }
 }
 
 const telegramCommand = program.command('telegram').description('The Telegram bot that sends project news and the weekly letter')
@@ -1780,24 +1933,44 @@ const telegramCommand = program.command('telegram').description('The Telegram bo
 telegramCommand
   .command('connect')
   .description(
-    "Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a new link replaces the previous unused one"
+    "Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a repeat returns the same link while it lives, so the user never gets one that no longer works"
   )
-  .option('--wait', 'print the link on stderr and wait until the user presses Start in the bot (up to 15 minutes)')
+  .option('--wait', 'print the link on stderr and wait until the user presses Start in the bot; exits 4 with the same link when --timeout passes first')
+  .option('--timeout <seconds>', `with --wait: how long this wait lasts, ${WAIT_LIMIT_S} by default`)
   .action(
     run(
-      async (o: { wait?: boolean }) => {
-        const state = await telegramState('/api/knowledge/telegram/link', 'POST')
+      async (o: { wait?: boolean; timeout?: string }) => {
+        if (o.timeout !== undefined && !o.wait) throw new UsageError('--timeout goes with --wait')
+        const limitMs = waitLimitMs(o.timeout)
+        let link = await livingTelegramLink()
 
-        if (!o.wait || !state.link) {
-          // The user opens the link in Telegram and presses Start: a person acts next (exit 3)
-          if (!state.linked && state.link) awaitPerson()
+        if (link) {
+          // The saved link may have been used meanwhile
+          const state = await telegramState('/api/knowledge/telegram', 'GET')
 
-          return state
+          if (state.linked) {
+            await unlink(pendingTelegram).catch(() => {})
+
+            return state
+          }
+        } else {
+          const state = await telegramState('/api/knowledge/telegram/link', 'POST')
+
+          if (state.linked || !state.link) return state
+          link = { base, url: state.link.url, expiresAt: Date.parse(state.link.expiresAt) }
+          await saveJson(pendingTelegram, link)
         }
 
-        console.error(`Open in Telegram and press Start: ${printable(state.link.url)}`)
+        if (!o.wait) {
+          // The user opens the link in Telegram and presses Start: a person acts next (exit 3)
+          awaitPerson()
 
-        return await waitTelegram(Date.parse(state.link.expiresAt))
+          return telegramPending(link, openLinkStep())
+        }
+
+        console.error(`Open in Telegram and press Start: ${printable(link.url)}`)
+
+        return waitTelegram(link, limitMs)
       },
       view(text.telegramSchema, text.telegram)
     )
@@ -1806,13 +1979,18 @@ telegramCommand
 telegramCommand
   .command('status')
   .description('Whether Telegram is linked, and its mailings')
-  .option('--wait', 'wait until Telegram is linked (up to 15 minutes), after the user got a link from telegram connect')
+  .option('--wait', 'wait until Telegram is linked, after the user got a link from telegram connect; exits 4 when --timeout passes first')
+  .option('--timeout <seconds>', `with --wait: how long this wait lasts, ${WAIT_LIMIT_S} by default`)
   .action(
     run(
-      async (o: { wait?: boolean }) => {
+      async (o: { wait?: boolean; timeout?: string }) => {
+        if (o.timeout !== undefined && !o.wait) throw new UsageError('--timeout goes with --wait')
+        const limitMs = waitLimitMs(o.timeout)
         const state = await telegramState('/api/knowledge/telegram', 'GET')
 
-        return o.wait && !state.linked ? await waitTelegram(Date.now() + 15 * 60_000) : state
+        if (state.linked) await unlink(pendingTelegram).catch(() => {})
+
+        return o.wait && !state.linked ? waitTelegram(await livingTelegramLink(), limitMs) : state
       },
       view(text.telegramSchema, text.telegram)
     )

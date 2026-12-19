@@ -392,6 +392,24 @@ export function loginPrompt(context: Context, value: z.infer<typeof loginPromptS
   ].join('\n')
 }
 
+/** A wait for a person that ran out of time (exit 4), or a pending request without a form of its own */
+export const pendingSchema = z.object({
+  status: z.literal('pending'),
+  url: z.string().nullable(),
+  code: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+  nextStep: z.string(),
+})
+
+export function pending(value: z.infer<typeof pendingSchema>) {
+  return [
+    'Still waiting for the confirmation.',
+    ...(value.url ? [`Link: ${printable(value.url)}`] : []),
+    ...(value.code ? [`Code: ${bold(printable(value.code))}`] : []),
+    `Next: ${printable(value.nextStep)}`,
+  ].join('\n')
+}
+
 export const signedInSchema = z.object({ signedIn: z.literal(true), expiresIn: z.number().optional() })
 
 export function signedIn(value: z.infer<typeof signedInSchema>) {

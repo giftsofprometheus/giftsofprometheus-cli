@@ -27,7 +27,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
   Object.entries({
     login: {
       signIn: 'none',
-      examples: ['login --start', 'login --wait', 'login'],
+      examples: ['login --start', 'login --wait', 'login --wait --timeout 300', 'login'],
       readme:
         'Подключить CLI к аккаунту через подтверждение в браузере. `--start` сразу печатает ссылку, код и следующий шаг для агента, `--wait` ждёт подтверждения',
     },
@@ -114,7 +114,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
     },
     'telegram status': {
       signIn: 'required',
-      examples: ['telegram status', 'telegram status --wait'],
+      examples: ['telegram status', 'telegram status --wait', 'telegram status --wait --timeout 300'],
       readme: 'Подключён ли Telegram и какие рассылки в нём включены',
     },
     suggest: {
