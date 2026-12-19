@@ -187,7 +187,7 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `share update <id> [--title <title>] [--question <question>] [--file <path>]` | Заменить содержимое страницы; адрес тот же | ✓ |
 | `share visibility <id> <mode> [--password <password>] [--confirm-public]` | Сменить доступ к опубликованной странице | ✓ |
 | `share delete <id>` | Удалить страницу | ✓ |
-| `request <path>` | GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON | по желанию |
+| `request <path>` | GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON | зависит от пути |
 | `skill [--path]` | Skill для агента той же версии, что CLI |  |
 | `skill update [--force]` | Обновить установленные копии skill до версии CLI |  |
 | `skill personalize --file <path> [--reading <answer>]` | Добавить ваши темы в описание skill: интересы, а с вашего согласия и темы из вашей активности | ✓ |

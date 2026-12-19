@@ -2,17 +2,16 @@
 // `pnpm commands:docs` runs it after a build; `tests/manifest.test.mjs` fails when the files differ from what it would write.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
-import type { Manifest } from '../../src/manifest.ts'
+import { fileURLToPath } from 'node:url'
 // The built module: the sources import each other with the .js suffix of the build
-import { readmeTable, replaceGenerated, skillReference } from '../../dist/manifest.js'
+import { docsManifestSchema, readmeTable, replaceGenerated, skillReference } from '../../dist/manifest.js'
 
 const root = new URL('../../', import.meta.url)
 
 // The manifest is the output of the built CLI: the command tree exists only once the program is set up
-const output = execFileSync(process.execPath, [new URL('dist/index.js', root).pathname, '--json', 'commands'], { encoding: 'utf8' })
+const output = execFileSync(process.execPath, [fileURLToPath(new URL('dist/index.js', root)), '--json', 'commands'], { encoding: 'utf8' })
 
-// SAFETY: the output of `commands` of this very build, whose shape tests/manifest.test.mjs checks
-const manifest = JSON.parse(output) as Manifest
+const manifest = docsManifestSchema.parse(JSON.parse(output))
 
 for (const [file, name, body] of [
   ['README.md', 'commands', readmeTable(manifest)],

@@ -12,7 +12,7 @@ import { mergeSkill, newerVersion, personalDescription, skillDescription, skillH
 import * as text from './render.js'
 import { printable } from './render.js'
 import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
-import { buildManifest, COMMAND_META, commandPath, manifestText, runnable } from './manifest.js'
+import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
@@ -1308,7 +1308,7 @@ talks
 
 talks
   .command('content')
-  .description('Read the transcript with chapters and timestamps; requires login')
+  .description('Read the transcript with chapters and timestamps')
   .argument('<slug-or-id>')
   .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)', recIdArg)
   .option('--from <time>', 'keep transcript segments that start at or after this time: seconds, m:ss or h:mm:ss')
@@ -2239,7 +2239,7 @@ async function personalizeLocked(path: string, answer: Reading | undefined) {
 skill
   .command('personalize')
   .description(
-    "Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed; requires login"
+    "Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed"
   )
   .requiredOption('--file <path>', 'SKILL.md of the loaded skill, or its folder')
   .addOption(
@@ -2252,7 +2252,11 @@ skill
 
 // Examples under --help of every command, from the same table as the manifest
 for (const command of runnable(program)) {
-  const examples = COMMAND_META.get(commandPath(command))?.examples ?? []
+  const meta = COMMAND_META.get(commandPath(command))
+  const examples = meta?.examples ?? []
+  const account = meta ? HELP_ACCOUNT.get(meta.signIn) : undefined
+
+  if (account) command.addHelpText('after', `\n${account}`)
 
   if (examples.length) command.addHelpText('after', `\nExamples:\n${examples.map(example => `  $ giftsofprometheus ${example}`).join('\n')}`)
 }

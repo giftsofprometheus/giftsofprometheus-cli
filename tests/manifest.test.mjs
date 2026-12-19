@@ -47,6 +47,8 @@ test('commands lists every command from the commander tree with its sign-in, exa
 
   const ask = manifest.commands.find(command => command.name === 'ask')
   assert.equal(ask.signIn, 'required')
+  assert.equal(manifest.commands.find(c => c.name === 'request').signIn, 'path', 'request reaches open and account paths')
+  assert.doesNotMatch(manifest.commands.find(c => c.name === 'talks content').description, /requires login/i, 'the account is a field, not a phrase')
   assert.equal(ask.options.find(option => option.name === '--q').repeatable, true)
 
   const react = manifest.commands.find(command => command.name === 'talks react')
@@ -74,5 +76,6 @@ test('the README table and the reference of the skill are what the manifest gene
 test('commands has a text form and every command shows its examples under --help', () => {
   const text = run(['commands'], { GOP_OUTPUT: 'text' }).stdout
   assert.match(text, /^giftsofprometheus talks search <query> \[--page <page>\]/m)
+  assert.match(run(['talks', 'content', '--help'], { GOP_OUTPUT: 'text' }).stdout, /Account: requires sign-in\./)
   assert.match(run(['talks', 'search', '--help'], { GOP_OUTPUT: 'text' }).stdout, /Examples:\n {2}\$ giftsofprometheus talks search 'agent evaluation'/)
 })

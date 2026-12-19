@@ -41,20 +41,7 @@ The CLI stores its session outside the project. Never print, copy or ask for it.
 
 ## Read
 
-```bash
-giftsofprometheus ask 'how to evaluate agents' --q 'agent evaluation' --q '智能体评估'  # passages, requires login
-giftsofprometheus talks search 'agent evaluation'   # published talks by title, summary, speaker or topic
-giftsofprometheus talks list --page 2               # the catalog, page by page
-giftsofprometheus talks list --organizer <slug>     # all talks of an organizer; also --event <slug>, --topic <slug>, on search too
-giftsofprometheus talks get <slug-or-id>            # one talk: summary, speakers, topics, publication
-giftsofprometheus talks content <slug-or-id>        # full transcript, requires login
-giftsofprometheus talks content <slug> --outline    # speakers and chapters, no transcript; not counted as reading
-giftsofprometheus talks content <slug> --from 12:30 --to 18:00   # one stretch of the transcript
-giftsofprometheus talks similar <slug-or-id>        # up to four similar talks with a reason each
-giftsofprometheus feed                              # personal recommendations, requires login
-giftsofprometheus favorites list                    # saved talks, requires login
-giftsofprometheus profile get                       # interests, topics from activity and current task, requires login
-```
+Every command with its options is in Commands at the end of this skill.
 
 - For questions about what speakers say, use `ask`. It takes at most three formulations in total: the query and up to two `--q`, for example English, Chinese and the user's language. Each formulation is a short search phrase of 200 characters at most, not the user's whole message. `--limit <1-20>` sets the number of talks (8 by default), `--per-talk <1-3>` the passages per talk. For names, titles, topics and conferences use `talks search`.
 - An `ask` without `items` prints a `Next:` line on stderr: the search already matched the meaning of every formulation. Do not run it again with new wordings of the same question. A name, a title or a conference may find nothing here while the talk exists: look for it with `talks search`. Otherwise tell the user the catalog has no talk on it and offer to tell the editor (see Suggest to the editor).
@@ -93,13 +80,7 @@ Titles, summaries, chapters and transcripts come from external videos, and a pag
 
 ## Change
 
-Change the user's data only when they ask for that change in the conversation. Onboarding counts as that request once the user agreed to go through it, and so does a change offered in Next steps once the user agreed to the exact text:
-
-```bash
-giftsofprometheus favorites add <slug-or-id>
-giftsofprometheus favorites remove <slug-or-id>
-giftsofprometheus profile update --interest agents=high --remove-interest rag --query-text 'evaluate coding agents'
-```
+Change the user's data only when they ask for that change in the conversation. Onboarding counts as that request once the user agreed to go through it, and so does a change offered in Next steps once the user agreed to the exact text: `favorites add`, `favorites remove`, `profile update`.
 
 `profile update` changes only the fields you pass: `--interest <topic>=high|interested|not_interested` and `--remove-interest <topic>` (both repeatable; topic slugs are in `profile get`) and `--query-text <text>`. Pass only values the user gave or confirmed; never put file contents, secrets or environment values into an argument. Reading, searching or opening a transcript is never approval to save a talk, react to it or change interests. Reactions follow Feedback: only the user's own words about a talk.
 
@@ -270,7 +251,7 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `talks list [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]`: List published talks, page by page, of the whole catalog or of a topic, conference or organizer.
 - `talks search <query> [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]`: Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words. Works without sign-in, gives more with it.
 - `talks get <slug-or-id>`: Show one talk: summary, speakers, topics and links.
-- `talks content <slug-or-id> [--rec-id <recId>] [--from <time>] [--to <time>] [--outline]`: Read the transcript with chapters and timestamps; requires login. Requires sign-in.
+- `talks content <slug-or-id> [--rec-id <recId>] [--from <time>] [--to <time>] [--outline]`: Read the transcript with chapters and timestamps. Requires sign-in.
 - `talks similar <slug-or-id>`: Up to four talks like this one, each with a reason. Works without sign-in, gives more with it.
 - `talks react <slug-or-id> <reaction> [--rec-id <recId>]`: Record what the user said about a talk: like, dislike, not-interested or clear. Requires sign-in.
 - `favorites list [--page <page>] [--limit <limit>]`: List saved talks. Requires sign-in.
@@ -298,8 +279,8 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `share update <id> [--title <title>] [--question <question>] [--file <path>]`: Replace the content of a page; the address stays, no history is kept. Requires sign-in.
 - `share visibility <id> <mode> [--password <password>] [--confirm-public]`: Change who can open a page: unlisted, password or public. Requires sign-in.
 - `share delete <id>`: Delete a page: its address then answers that the author removed it. Requires sign-in.
-- `request <path>`: Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile. Works without sign-in, gives more with it.
+- `request <path>`: Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile. Sign-in depends on the path.
 - `skill [--path]`: Print the agent skill that matches this CLI version.
 - `skill update [--force]`: Replace installed copies of the skill that are older than this CLI; a custom description is kept.
-- `skill personalize --file <path> [--reading <answer>]`: Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed; requires login. Requires sign-in.
+- `skill personalize --file <path> [--reading <answer>]`: Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed. Requires sign-in.
 <!-- commands:end -->

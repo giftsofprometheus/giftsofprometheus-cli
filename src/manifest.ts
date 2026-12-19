@@ -1,4 +1,4 @@
-// The manifest of `commands` (GOP-208): every command with its arguments, options, sign-in, examples and exit codes, read
+// The manifest of `commands`: every command with its arguments, options, sign-in, examples and exit codes, read
 // from the same commander tree that runs them. The README table and the reference part of the skill are generated from it
 import type { Command, Option } from 'commander'
 import { z } from 'zod'
@@ -6,7 +6,8 @@ import { EXIT_BY_CODE, EXIT_TABLE } from './exit.js'
 import type { Output } from './output.js'
 
 /** Whether a command needs the user's account: `required` fails with exit 3 without it, `optional` works for a guest and gives more with it */
-type SignIn = 'required' | 'optional' | 'none'
+/** `path`: the command reaches several endpoints, and the endpoint decides (`request`) */
+type SignIn = 'required' | 'optional' | 'none' | 'path'
 
 type CommandMeta = {
   signIn: SignIn
@@ -154,7 +155,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
     },
     'share delete': { signIn: 'required', examples: ['share delete <id>'], readme: 'Удалить страницу' },
     request: {
-      signIn: 'optional',
+      signIn: 'path',
       examples: ['request /api/knowledge/talks/<slug>/state'],
       readme: 'GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON',
     },
@@ -261,7 +262,23 @@ export function buildManifest(program: Command, version: string, output: Output,
 
 export type Manifest = ReturnType<typeof buildManifest>
 
-type ManifestCommand = Manifest['commands'][number]
+/** What the README table and the skill reference read of the manifest; the docs tool checks the output of `commands` with it */
+export const docsManifestSchema = z.object({
+  name: z.string(),
+  commands: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string(),
+      signIn: z.enum(['required', 'optional', 'none', 'path']),
+      arguments: z.array(z.object({ name: z.string(), required: z.boolean(), variadic: z.boolean() })),
+      options: z.array(z.object({ flags: z.string(), required: z.boolean(), repeatable: z.boolean() })),
+    })
+  ),
+})
+
+type DocsManifest = z.infer<typeof docsManifestSchema>
+
+type ManifestCommand = DocsManifest['commands'][number]
 
 /** `talks search <query> [--page <page>] …`: the command as it is typed */
 export function usage(command: ManifestCommand) {
@@ -280,23 +297,42 @@ export function usage(command: ManifestCommand) {
   return parts.join(' ')
 }
 
+const README_ACCOUNT = new Map<SignIn, string>([
+  ['required', '✓'],
+  ['optional', 'по желанию'],
+  ['path', 'зависит от пути'],
+])
+
+const SKILL_ACCOUNT = new Map<SignIn, string>([
+  ['required', ' Requires sign-in.'],
+  ['optional', ' Works without sign-in, gives more with it.'],
+  ['path', ' Sign-in depends on the path.'],
+])
+
+/** The account line of `--help` */
+export const HELP_ACCOUNT = new Map<SignIn, string>([
+  ['required', 'Account: requires sign-in.'],
+  ['optional', 'Account: works without sign-in, gives more with it.'],
+  ['path', 'Account: depends on the path.'],
+])
+
 const cell = (value: string) => value.replaceAll('|', '\\|')
 
 /** The commands table of the README */
-export function readmeTable(manifest: Manifest) {
+export function readmeTable(manifest: DocsManifest) {
   const rows = manifest.commands.map(command => {
     const meta = COMMAND_META.get(command.name)
 
-    return `| \`${cell(usage(command))}\` | ${cell(meta?.readme ?? command.description)} | ${command.signIn === 'required' ? '✓' : command.signIn === 'optional' ? 'по желанию' : ''} |`
+    return `| \`${cell(usage(command))}\` | ${cell(meta?.readme ?? command.description)} | ${README_ACCOUNT.get(command.signIn) ?? ''} |`
   })
 
   return ['| Команда | Что делает | Аккаунт |', '|---|---|---|', ...rows].join('\n')
 }
 
 /** The reference part of the skill: one line a command; the details are in `commands` */
-export function skillReference(manifest: Manifest) {
+export function skillReference(manifest: DocsManifest) {
   const lines = manifest.commands.map(command => {
-    const account = command.signIn === 'required' ? ' Requires sign-in.' : command.signIn === 'optional' ? ' Works without sign-in, gives more with it.' : ''
+    const account = SKILL_ACCOUNT.get(command.signIn) ?? ''
 
     return `- \`${usage(command)}\`: ${command.description.replace(/\.?$/, '.')}${account}`
   })
