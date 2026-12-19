@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { z } from 'zod'
-import { Command, Option } from 'commander'
+import { Command, InvalidArgumentError, Option } from 'commander'
 import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
@@ -353,6 +353,9 @@ let resultExit: ExitCode = EXIT.ok
 
 const awaitPerson = () => (resultExit = EXIT.person)
 
+// Set by any printed error: the update notice is skipped then, so stderr holds the one error document
+let failed = false
+
 /** The error as one document: on stderr in JSON mode, so stdout holds only data; as lines for a person in text mode */
 function printError(error: {
   message: string
@@ -362,6 +365,8 @@ function printError(error: {
   findings?: Array<{ kind: string; excerpt: string; line: number }>
 }) {
   const { message, status, code, nextStep, findings } = error
+
+  failed = true
 
   if (jsonMode())
     console.error(
@@ -836,6 +841,9 @@ async function login(options: { start?: boolean; wait?: boolean }) {
   if (options.wait) {
     const device = await readState(pendingLogin, deviceLoginSchema)
 
+    // The login finished in another run: nothing to wait for
+    if (!device && (await stored())) return { signedIn: true }
+
     if (!device) throw new UsageError('No pending login: run giftsofprometheus login --start first')
 
     return waitLogin(device)
@@ -910,6 +918,20 @@ async function resolveTalk(value: string) {
 
 // The service checks the recId against its own deliveries; the CLI only refuses what cannot be one
 const recIdOption = z.uuid()
+
+/** `--rec-id` checked while parsing, so a typo exits 2 before any request */
+function recIdArg(value: string) {
+  if (!recIdOption.safeParse(value).success) throw new InvalidArgumentError('the recId of a list is a UUID')
+
+  return value
+}
+
+/** `--page` and `--limit` checked while parsing; the value stays a string for the URL and the next-page command */
+function positiveArg(value: string) {
+  if (!/^[1-9]\d{0,5}$/.test(value)) throw new InvalidArgumentError('expected a whole number from 1')
+
+  return value
+}
 
 /** The content query: `part=outline` asks the service for the chapters without the transcript, which it does not count as a read */
 function contentQuery(recId: string | undefined, outline: boolean | undefined) {
@@ -1142,7 +1164,7 @@ withFilters(
   talks
     .command('list')
     .description('List published talks, page by page, of the whole catalog or of a topic, conference or organizer')
-    .option('--page <page>', 'page number', '1')
+    .option('--page <page>', 'page number', positiveArg, '1')
 ).action(
   run(
     (options: CatalogFilters) =>
@@ -1160,7 +1182,7 @@ withFilters(
       'Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words'
     )
     .argument('<query>')
-    .option('--page <page>', 'page number', '1')
+    .option('--page <page>', 'page number', positiveArg, '1')
 ).action(
   run(
     async (query: string, options: CatalogFilters) => {
@@ -1277,7 +1299,7 @@ talks
   .command('content')
   .description('Read the transcript with chapters and timestamps; requires login')
   .argument('<slug-or-id>')
-  .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)')
+  .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)', recIdArg)
   .option('--from <time>', 'keep transcript segments that start at or after this time: seconds, m:ss or h:mm:ss')
   .option('--to <time>', 'keep transcript segments that start before this time')
   .option('--outline', 'speakers, chapters and publication without the transcript; not counted as reading the talk')
@@ -1354,7 +1376,7 @@ talks
   .description('Record what the user said about a talk: like, dislike, not-interested or clear')
   .argument('<slug-or-id>')
   .argument('<reaction>', Object.keys(reactionTypes).join(' | '))
-  .option('--rec-id <recId>', 'recId of the list the talk came from')
+  .option('--rec-id <recId>', 'recId of the list the talk came from', recIdArg)
   .action(
     run(
       async (id: string, reaction: string, options: { recId?: string }) => {
@@ -1372,8 +1394,8 @@ const favorites = program.command('favorites').description('Manage bookmarks')
 favorites
   .command('list')
   .description('List saved talks')
-  .option('--page <page>', 'page number', '1')
-  .option('--limit <limit>', 'page size, max 50', '20')
+  .option('--page <page>', 'page number', positiveArg, '1')
+  .option('--limit <limit>', 'page size, max 50', positiveArg, '20')
   .action(
     run(
       (o: { page: string; limit: string }) => request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`),
@@ -1392,7 +1414,7 @@ favorites
   .command('add')
   .description('Save a talk to favorites')
   .argument('<slug-or-id>')
-  .option('--rec-id <recId>', 'recId of the list the talk came from')
+  .option('--rec-id <recId>', 'recId of the list the talk came from', recIdArg)
   .action(
     run(
       (id: string, options: { recId?: string }) => event(id, 'bookmark', options.recId),
@@ -1429,18 +1451,22 @@ type ProfileOptions = { interest: string[]; removeInterest: string[]; queryText?
 
 // Flags only, no file input: an agent steered by untrusted text cannot be made to upload a local file
 async function updateProfile(o: ProfileOptions) {
+  // A bad level exits 2 before the profile is read, so a guest is not sent to sign in for a call that would fail anyway
+  const changes = o.interest.map(entry => {
+    const [topic, level, ...rest] = entry.split('=')
+    const parsed = levels.safeParse(level)
+
+    if (!topic || rest.length || !parsed.success) throw new UsageError(`Invalid --interest ${printable(entry)}: use topic=high|interested|not_interested`)
+
+    return [topic, parsed.data] as const
+  })
+
   const current = currentProfile.parse(await request('/api/knowledge/profile'))
   const interests = new Map(current.interests.flatMap(i => (i.topic ? [[i.topic, i.level] as const] : [])))
 
   for (const topic of o.removeInterest) interests.delete(topic)
 
-  for (const entry of o.interest) {
-    const [topic, level, ...rest] = entry.split('=')
-    const parsed = levels.safeParse(level)
-
-    if (!topic || rest.length || !parsed.success) throw new UsageError(`Invalid --interest ${printable(entry)}: use topic=high|interested|not_interested`)
-    interests.set(topic, parsed.data)
-  }
+  for (const [topic, level] of changes) interests.set(topic, level)
 
   return request('/api/knowledge/profile', 'PUT', {
     interests: [...interests].map(([topic, level]) => ({ topic, level })),
@@ -2223,12 +2249,12 @@ process.on('SIGINT', () => process.exit(EXIT.interrupted))
 
 program
   .parseAsync()
-  .then(() => (skipNotice ? undefined : updateNotice()))
+  .then(() => (skipNotice || failed ? undefined : updateNotice()))
   .catch(e => {
     const thrown = z.object({ code: z.string() }).safeParse(e)
     const thrownCode = thrown.success ? thrown.data.code : ''
 
-    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.version') return
+    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') return
     const commander = thrownCode.startsWith('commander.')
     const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
     const message = printable(String(e.message)).replace(/^error: /, '')

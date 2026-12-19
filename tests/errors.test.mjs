@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -228,5 +228,62 @@ test('Ctrl-C exits with 130', async () => {
     assert.equal(code, 130)
   } finally {
     server.close()
+  }
+})
+
+test('help is not an error; known values are refused with 2 before any request', async () => {
+  const server = await serve((request, response) => json(response, 401, { error: 'Требуется вход' }))
+
+  try {
+    for (const args of [['help'], ['help', 'talks'], ['--help']]) {
+      const result = await cli(server.base, args)
+      assert.equal(result.code, 0, args.join(' '))
+      assert.equal(result.stderr, '', args.join(' '))
+    }
+
+    for (const args of [
+      ['profile', 'update', '--interest', 'agents=urgent'],
+      ['favorites', 'list', '--page', 'abc'],
+      ['favorites', 'list', '--limit', '0'],
+      ['talks', 'list', '--page', '-1'],
+      ['favorites', 'add', 'some-talk', '--rec-id', 'not-a-uuid'],
+      ['talks', 'react', 'some-talk', 'like', '--rec-id', 'not-a-uuid'],
+      ['talks', 'content', 'some-talk', '--rec-id', 'not-a-uuid'],
+    ]) {
+      const result = await cli(server.base, args)
+      assert.equal(result.code, 2, args.join(' '))
+      assert.equal(JSON.parse(result.stderr).error.code, 'invalid_usage', args.join(' '))
+    }
+
+    assert.deepEqual(server.requests, [], 'no request for a call that cannot succeed')
+  } finally {
+    await server.close()
+  }
+})
+
+test('login --wait after the login finished elsewhere says signed in', async () => {
+  const server = await serve((request, response) => json(response, 404, { error: 'Not found' }))
+  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-errors-'))
+
+  try {
+    await mkdir(join(config, 'giftsofprometheus'), { recursive: true })
+    await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base: server.base, token: 'session' }))
+
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [executable, '--json', 'login', '--wait'], {
+        env: { ...process.env, GIFTSOFPROMETHEUS_URL: server.base, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' },
+        timeout: 10000,
+      })
+
+      let stdout = ''
+      child.stdout.on('data', chunk => (stdout += chunk))
+      child.on('error', reject)
+      child.on('close', code => resolve({ code, stdout }))
+    })
+
+    assert.equal(result.code, 0)
+    assert.deepEqual(JSON.parse(result.stdout), { signedIn: true })
+  } finally {
+    await server.close()
   }
 })

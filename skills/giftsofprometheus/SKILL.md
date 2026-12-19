@@ -241,15 +241,16 @@ When the user asks what their interests are, run `profile get` and show the ques
 
 ## Errors
 
-In JSON mode stdout holds only data. A failure prints `{"error":{"message","status","code","nextStep"}}` on stderr and leaves stdout empty.
+In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep"}}` on stderr and leaves stdout empty. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
 
 The exit code says who acts next:
 
 - `0`: done.
 - `1`: failed; decide by `code` as below.
-- `2`: a bad call (code `invalid_usage`): an unknown command, option or value. Fix the call from `message` and run it again; do not ask the user.
+- `2`: a bad call: an unknown command, option or value (code `invalid_usage`), or a request the service refused as invalid (codes such as `invalid_request`, `invalid_rec_id`, `unknown_topic`, `unknown_recommendation`). Fix the call from `message` and `nextStep` and run it again; do not ask the user.
 - `3`: a person is needed: a sign-in, a confirmation in the browser or in Telegram, consent to a public page. Give the user the link, the code or the question in one message and end your turn.
 - `4`: the person has not answered yet. Run the command in `nextStep` (a `--wait`) to keep waiting.
+- `130`: the user stopped the command with Ctrl-C. Do not run it again unless they ask.
 
 `code` and `nextStep` are present when the service sent them: decide by `code` (for example `talk_not_found`, `unknown_recommendation`, `rate_limited`), follow `nextStep`, and show `message` to the user as it is. Status 401 means the session is missing, expired or revoked: sign in as described in Sign in and repeat the command. Code `cli_required` means the request did not come from the CLI: run the command through the CLI as described in Setup. An `unknown option` error for an option this skill names (for example `--reading`) means the installed CLI is older than this skill: offer `update.command` from `doctor` and run it after the user agrees.
 

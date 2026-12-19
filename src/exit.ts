@@ -1,4 +1,4 @@
-// Exit codes say who acts next (GOP-206): the agent itself, the agent after fixing the call, a person, or the agent again later
+// Exit codes say who acts next: the agent itself, the agent after fixing the call, a person, or the agent again later
 
 export const EXIT = {
   /** Done */
@@ -36,8 +36,13 @@ export const EXIT_BY_CODE = new Map<string, ExitCode>([
   ['password_required', EXIT.person],
   ['invalid_request', EXIT.usage],
   ['invalid_rec_id', EXIT.usage],
+  ['recid_required', EXIT.usage],
+  ['invalid_recommendation_context', EXIT.usage],
+  ['unknown_recommendation', EXIT.usage],
   ['password_needs_mode', EXIT.usage],
   ['unknown_topic', EXIT.usage],
+  ['unknown_topic_or_talk', EXIT.usage],
+  ['shared_answer_too_large', EXIT.usage],
 ])
 
 export function exitFor(status: number, code: string | undefined): ExitCode {
@@ -50,7 +55,7 @@ export function exitFor(status: number, code: string | undefined): ExitCode {
 export const EXIT_TABLE: ReadonlyArray<{ code: ExitCode; meaning: string }> = [
   { code: EXIT.ok, meaning: 'done' },
   { code: EXIT.error, meaning: 'failed; read error.message and error.code' },
-  { code: EXIT.usage, meaning: 'bad call: unknown command, option or value; fix the call' },
+  { code: EXIT.usage, meaning: 'bad call: an unknown command, option or value, or a request the service refused as invalid; fix the call' },
   { code: EXIT.person, meaning: 'a person is needed (sign in, confirm, agree); give them the link or the question and end the turn' },
   { code: EXIT.pending, meaning: 'still waiting for a person; run the command in nextStep to keep waiting' },
   { code: EXIT.interrupted, meaning: 'interrupted with Ctrl-C' },
