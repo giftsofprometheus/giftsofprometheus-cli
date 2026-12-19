@@ -46,6 +46,7 @@
     "test": "pnpm build && node --test tests/*.test.mjs",
     "check": "pnpm lint && pnpm format && pnpm typecheck && pnpm test:quality && pnpm test",
     "skill-history": "node tools/skill-history/update.ts",
+    "commands:docs": "pnpm build && node tools/commands-docs/sync.ts",
     "test:quality": "node --test tools/typescript-quality/verify.test.mjs",
     "prepublishOnly": "pnpm check"
   },

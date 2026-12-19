@@ -6,6 +6,9 @@ Instructions for AI coding agents working in this repository.
 
 - `src/index.ts`: the CLI (commander). Responses from the service are validated with zod before use.
 - `src/output.ts`: the output mode (JSON or text) and the agent detection.
+- `src/exit.ts`: the exit codes and the table of error codes that gives them.
+- `src/manifest.ts`: the manifest of `commands`, built from the commander tree, and `COMMAND_META`: what commander does not know about a command (whether it needs sign-in, examples, the Russian line of the README table, stdin).
+- `tools/commands-docs/sync.ts` (`pnpm commands:docs`): writes the README commands table and the `## Commands` section of SKILL.md between the `<!-- commands:start -->` and `<!-- commands:end -->` markers from the manifest of the build. `tests/manifest.test.mjs` fails when they are out of date.
 - `skills/giftsofprometheus/SKILL.md`: the agent skill. It ships in the npm package, prints with `giftsofprometheus skill` and installs with `npx skills add`.
 - `.claude-plugin/marketplace.json`: the Claude Code plugin marketplace entry for the skill.
 - `server.json`: the listing of the remote MCP server `com.giftsofprometheus/talks` in the official MCP Registry. It is not part of the npm package. To change the listing, edit it, raise `version`, then `mcp-publisher login dns --domain giftsofprometheus.com --private-key "$(security find-generic-password -s mcp-registry-dns-key -w)"` and `mcp-publisher publish`. The key is in the owner's macOS Keychain; its public part is the `v=MCPv1` TXT record on the apex of giftsofprometheus.com (zone in `infra-dns`).
@@ -33,11 +36,12 @@ Use pnpm. `pnpm check` runs lint (oxlint with the quality plugin), formatting (o
 
 Update all of the following in the same change:
 
-1. The command's `.description()` and options in `src/index.ts`.
-2. `skills/giftsofprometheus/SKILL.md`, so agents find the change.
-3. The commands table in `README.md`.
-4. `CHANGELOG.md`.
-5. A test in `tests/`.
+1. The command's `.description()`, arguments and options in `src/index.ts`. An option with a fixed set of values uses `.choices()`, a repeatable one the `collect` parser: the manifest reads both.
+2. Its entry in `COMMAND_META` (`src/manifest.ts`): sign-in, examples, the README line.
+3. `pnpm commands:docs`: regenerates the README commands table and the command reference of the skill. Never edit them between the markers by hand.
+4. The scenarios and rules of `skills/giftsofprometheus/SKILL.md` when the change affects how an agent uses the command.
+5. `CHANGELOG.md`.
+6. A test in `tests/`.
 
 ## Documentation
 

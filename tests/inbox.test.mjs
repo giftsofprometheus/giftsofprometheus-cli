@@ -104,7 +104,7 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
 
     const wrong = await cli(['inbox', 'subscribe', '--mailing', 'ads'])
     assert.equal(wrong.code, 2, 'a bad value is a bad call')
-    assert.match(JSON.parse(wrong.stderr).error.message, /updates, digest or all/)
+    assert.match(JSON.parse(wrong.stderr).error.message, /Allowed choices are updates, digest, all/)
 
     gateway = true
     const before = requests.length

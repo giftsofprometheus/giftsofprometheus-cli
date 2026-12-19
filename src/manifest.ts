@@ -1,0 +1,334 @@
+// The manifest of `commands` (GOP-208): every command with its arguments, options, sign-in, examples and exit codes, read
+// from the same commander tree that runs them. The README table and the reference part of the skill are generated from it
+import type { Command, Option } from 'commander'
+import { z } from 'zod'
+import { EXIT_BY_CODE, EXIT_TABLE } from './exit.js'
+import type { Output } from './output.js'
+
+/** Whether a command needs the user's account: `required` fails with exit 3 without it, `optional` works for a guest and gives more with it */
+type SignIn = 'required' | 'optional' | 'none'
+
+type CommandMeta = {
+  signIn: SignIn
+  /** Full command lines without the launcher */
+  examples: string[]
+  /** What the command does, in Russian, for the README table */
+  readme: string
+  /** Arguments and options that read stdin when given `-` */
+  stdin?: string[]
+}
+
+/**
+ * What commander does not know about a command. Every command that runs something has an entry, and every entry names
+ * a command: `tests/manifest.test.mjs` fails otherwise.
+ */
+export const COMMAND_META = new Map<string, CommandMeta>(
+  Object.entries({
+    login: {
+      signIn: 'none',
+      examples: ['login --start', 'login --wait', 'login'],
+      readme:
+        'Подключить CLI к аккаунту через подтверждение в браузере. `--start` сразу печатает ссылку, код и следующий шаг для агента, `--wait` ждёт подтверждения',
+    },
+    logout: { signIn: 'none', examples: ['logout'], readme: 'Отключить это устройство от аккаунта' },
+    whoami: { signIn: 'required', examples: ['whoami'], readme: 'Текущий аккаунт' },
+    doctor: { signIn: 'none', examples: ['doctor'], readme: 'Проверить настройку, сервис, вход, версию, установленный skill и режим вывода' },
+    commands: {
+      signIn: 'none',
+      examples: ['commands', 'commands --json'],
+      readme: 'Все команды с аргументами, флагами, примерами и кодами выхода: справочник для агента',
+    },
+    ask: {
+      signIn: 'required',
+      examples: ["ask 'how to evaluate agents' --q 'agent evaluation' --q '智能体评估'", "ask 'prompt caching' --limit 5 --per-talk 1"],
+      readme:
+        'Фрагменты транскриптов с цитатами и ссылками на секунду; `--q` повторяется до двух раз. Если ничего не нашлось, строка `Next:` подсказывает агенту не повторять поиск другими словами',
+    },
+    'talks list': {
+      signIn: 'none',
+      examples: ['talks list --page 2', 'talks list --organizer <slug>', 'talks list --topic <slug> --event <slug>'],
+      readme: 'Каталог по страницам: весь или доклады одного организатора, конференции или темы',
+    },
+    'talks search': {
+      signIn: 'optional',
+      examples: ["talks search 'agent evaluation'", "talks search 'mcp' --topic <slug> --page 2"],
+      readme:
+        'Поиск опубликованных докладов по 1–3 ключевым словам в названии, описании, спикере и теме; на первой странице — организаторы, конференции, спикеры и темы, чьи названия совпали с запросом, а при слабом результате — более короткие запросы из тех же слов',
+    },
+    'talks get': { signIn: 'none', examples: ['talks get <slug>'], readme: 'Доклад с описанием, спикерами (компания и должность), темами и видео' },
+    'talks content': {
+      signIn: 'required',
+      examples: ['talks content <slug> --rec-id <recId>', 'talks content <slug> --outline', 'talks content <slug> --from 12:30 --to 18:00'],
+      readme:
+        'Транскрипт на языке доклада: целиком, отрезок (`--from 12:30 --to 18:00`) или только спикеры и главы (`--outline`, не считается чтением доклада)',
+    },
+    'talks similar': { signIn: 'optional', examples: ['talks similar <slug>'], readme: 'До четырёх похожих докладов, у каждого причина' },
+    'talks react': {
+      signIn: 'required',
+      examples: ['talks react <slug> like', 'talks react <slug> not-interested --rec-id <recId>', 'talks react <slug> clear'],
+      readme: 'Отметить, понравился ли доклад; учитывается в подборке',
+    },
+    'favorites list': { signIn: 'required', examples: ['favorites list', 'favorites list --page 2 --limit 50'], readme: 'Ваше избранное' },
+    'favorites add': { signIn: 'required', examples: ['favorites add <slug> --rec-id <recId>'], readme: 'Добавить доклад в избранное' },
+    'favorites remove': { signIn: 'required', examples: ['favorites remove <slug>'], readme: 'Убрать доклад из избранного' },
+    'profile get': { signIn: 'required', examples: ['profile get'], readme: 'Ваши интересы, темы из вашей активности и текущая задача' },
+    'profile update': {
+      signIn: 'required',
+      examples: ['profile update --interest agents=high --remove-interest rag', "profile update --query-text 'building a support agent'"],
+      readme: 'Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется',
+    },
+    'onboarding topics': { signIn: 'none', examples: ['onboarding topics'], readme: 'Темы для выбора интересов' },
+    'onboarding deck': {
+      signIn: 'none',
+      examples: ["onboarding deck --interest agents=interested --interest rag=not_interested --query-text 'building a support agent'"],
+      readme: 'Новый черновик по темам (`interested`, `not_interested`) и до 8 пронумерованных докладов для оценки',
+    },
+    'onboarding react': {
+      signIn: 'none',
+      examples: ['onboarding react 1=like 3=dislike 4=skip'],
+      readme: 'Оценить доклады из колоды по номерам и получить рекомендации, к которым они ведут',
+    },
+    'onboarding finish': { signIn: 'required', examples: ['onboarding finish'], readme: 'Сохранить черновик в аккаунт' },
+    inbox: {
+      signIn: 'required',
+      examples: ['inbox', 'inbox --include-read'],
+      readme: 'Входящие агента: новости проекта и письмо недели, если вы на них подписались. Выданные сообщения считаются прочитанными',
+    },
+    'inbox subscribe': {
+      signIn: 'required',
+      examples: ['inbox subscribe --mailing digest'],
+      readme: 'Включить входящие агента; почта — `mailings set`, Telegram — `telegram connect`',
+    },
+    'inbox unsubscribe': { signIn: 'required', examples: ['inbox unsubscribe'], readme: 'Выключить входящие агента' },
+    mailings: { signIn: 'required', examples: ['mailings'], readme: 'Рассылки по каналам: почта, инбокс агента, Telegram' },
+    'mailings set': {
+      signIn: 'required',
+      examples: ['mailings set digest off', 'mailings set all on --channel agent'],
+      readme: 'Включить или выключить письмо недели и новости проекта на почте или в инбоксе агента',
+    },
+    'telegram connect': {
+      signIn: 'required',
+      examples: ['telegram connect', 'telegram connect --wait'],
+      readme: 'Одноразовая ссылка на бота: откройте её в Telegram и нажмите Start, рассылки начнут приходить туда. С `--wait` ждёт подключения',
+    },
+    'telegram status': {
+      signIn: 'required',
+      examples: ['telegram status', 'telegram status --wait'],
+      readme: 'Подключён ли Telegram и какие рассылки в нём включены',
+    },
+    suggest: {
+      signIn: 'required',
+      examples: [
+        "suggest --query 'voice agents latency' -- 'Talks on latency of voice agents'",
+        "suggest --link 'https://www.youtube.com/watch?v=<id>' -- 'Worth adding'",
+      ],
+      readme: 'Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео. Не больше 5 запросов в сутки',
+    },
+    feed: { signIn: 'required', examples: ['feed'], readme: 'Подборка по вашему профилю' },
+    'share create': {
+      signIn: 'required',
+      examples: [
+        "share create --title 'Evals of agents' --question 'How do teams evaluate agents?' --file answer.md",
+        "share create --title '…' --question '…' --file -",
+      ],
+      readme: 'Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить',
+      stdin: ['--file'],
+    },
+    'share publish': {
+      signIn: 'required',
+      examples: ['share publish <id>', "share publish <id> --password '<chosen by the user>'", 'share publish <id> --visibility public --confirm-public'],
+      readme: 'Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков',
+    },
+    'share list': { signIn: 'required', examples: ['share list'], readme: 'Ваши страницы: черновики и опубликованные' },
+    'share get': { signIn: 'required', examples: ['share get <id>'], readme: 'Одна страница с её вопросом и Markdown' },
+    'share update': {
+      signIn: 'required',
+      examples: ['share update <id> --file answer.md', "share update <id> --title 'New title'"],
+      readme: 'Заменить содержимое страницы; адрес тот же',
+      stdin: ['--file'],
+    },
+    'share visibility': {
+      signIn: 'required',
+      examples: ['share visibility <id> unlisted', 'share visibility <id> public --confirm-public'],
+      readme: 'Сменить доступ к опубликованной странице',
+    },
+    'share delete': { signIn: 'required', examples: ['share delete <id>'], readme: 'Удалить страницу' },
+    request: {
+      signIn: 'optional',
+      examples: ['request /api/knowledge/talks/<slug>/state'],
+      readme: 'GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON',
+    },
+    skill: { signIn: 'none', examples: ['skill', 'skill --path'], readme: 'Skill для агента той же версии, что CLI' },
+    'skill update': { signIn: 'none', examples: ['skill update', 'skill update --force'], readme: 'Обновить установленные копии skill до версии CLI' },
+    'skill personalize': {
+      signIn: 'required',
+      examples: ['skill personalize --file ~/.claude/skills/giftsofprometheus', 'skill personalize --file <path> --reading agree'],
+      readme: 'Добавить ваши темы в описание skill: интересы, а с вашего согласия и темы из вашей активности',
+    },
+  } satisfies Record<string, CommandMeta>)
+)
+
+const defaultValue = z.union([z.string(), z.boolean(), z.array(z.string())]).optional()
+
+/** The full name of a command, without the program: `talks search` */
+export function commandPath(command: Command): string {
+  const names: string[] = []
+
+  for (let current: Command | null = command; current?.parent; current = current.parent) names.unshift(current.name())
+
+  return names.join(' ')
+}
+
+/** Commands that run something: a group without an action of its own (`talks`) has no entry */
+export function runnable(program: Command): Command[] {
+  const found: Command[] = []
+
+  const walk = (command: Command) => {
+    for (const child of command.commands) {
+      if (COMMAND_META.get(commandPath(child)) || !child.commands.length) found.push(child)
+      walk(child)
+    }
+  }
+
+  walk(program)
+
+  return found
+}
+
+function optionEntry(option: Option, repeatable: (option: Option) => boolean, stdin: string[]) {
+  const parsedDefault = defaultValue.safeParse(option.defaultValue)
+  const value = option.flags.replace(/^-\w,\s*/, '')
+
+  return {
+    name: option.long ?? option.flags,
+    ...(option.short ? { short: option.short } : {}),
+    flags: value,
+    type: option.isBoolean() ? 'boolean' : 'string',
+    required: option.mandatory,
+    repeatable: repeatable(option),
+    ...(option.argChoices ? { choices: option.argChoices } : {}),
+    ...(parsedDefault.success && parsedDefault.data !== undefined && !option.negate ? { default: parsedDefault.data } : {}),
+    ...(option.envVar ? { env: option.envVar } : {}),
+    ...(option.long && stdin.includes(option.long) ? { stdin: true } : {}),
+    description: option.description,
+  }
+}
+
+/**
+ * The manifest. `repeatable` tells an option that collects every value it is given: commander parses it with a
+ * function it cannot name.
+ */
+export function buildManifest(program: Command, version: string, output: Output, repeatable: (option: Option) => boolean) {
+  const options = (command: Command, stdin: string[]) => command.options.filter(option => !option.hidden).map(option => optionEntry(option, repeatable, stdin))
+
+  return {
+    name: program.name(),
+    version,
+    output,
+    exitCodes: EXIT_TABLE,
+    errorCodes: Object.fromEntries(EXIT_BY_CODE),
+    environment: [
+      { name: 'GOP_OUTPUT', description: 'json or text: the output mode unless a flag sets it' },
+      { name: 'GOP_AGENT', description: '0 turns the agent detection off, 1 turns it on' },
+      { name: 'GIFTSOFPROMETHEUS_URL', description: 'the service address; plain HTTP only for localhost' },
+      { name: 'NO_COLOR', description: 'any value turns bold and dim text off' },
+    ],
+    globalOptions: options(program, []),
+    commands: runnable(program).map(command => {
+      const path = commandPath(command)
+      const meta = COMMAND_META.get(path)
+      const stdin = meta?.stdin ?? []
+
+      return {
+        name: path,
+        description: command.description(),
+        aliases: command.aliases(),
+        signIn: meta?.signIn ?? 'none',
+        arguments: command.registeredArguments.map(argument => ({
+          name: argument.name(),
+          required: argument.required,
+          variadic: argument.variadic,
+          ...(argument.argChoices ? { choices: argument.argChoices } : {}),
+          ...(stdin.includes(argument.name()) ? { stdin: true } : {}),
+          description: argument.description,
+        })),
+        options: options(command, stdin),
+        examples: meta?.examples ?? [],
+      }
+    }),
+  }
+}
+
+export type Manifest = ReturnType<typeof buildManifest>
+
+type ManifestCommand = Manifest['commands'][number]
+
+/** `talks search <query> [--page <page>] …`: the command as it is typed */
+export function usage(command: ManifestCommand) {
+  const parts = [command.name]
+
+  for (const argument of command.arguments) {
+    const name = `${argument.name}${argument.variadic ? '...' : ''}`
+    parts.push(argument.required ? `<${name}>` : `[${name}]`)
+  }
+
+  for (const option of command.options) {
+    const flag = `${option.flags}${option.repeatable ? '…' : ''}`
+    parts.push(option.required ? flag : `[${flag}]`)
+  }
+
+  return parts.join(' ')
+}
+
+const cell = (value: string) => value.replaceAll('|', '\\|')
+
+/** The commands table of the README */
+export function readmeTable(manifest: Manifest) {
+  const rows = manifest.commands.map(command => {
+    const meta = COMMAND_META.get(command.name)
+
+    return `| \`${cell(usage(command))}\` | ${cell(meta?.readme ?? command.description)} | ${command.signIn === 'required' ? '✓' : command.signIn === 'optional' ? 'по желанию' : ''} |`
+  })
+
+  return ['| Команда | Что делает | Аккаунт |', '|---|---|---|', ...rows].join('\n')
+}
+
+/** The reference part of the skill: one line a command; the details are in `commands` */
+export function skillReference(manifest: Manifest) {
+  const lines = manifest.commands.map(command => {
+    const account = command.signIn === 'required' ? ' Requires sign-in.' : command.signIn === 'optional' ? ' Works without sign-in, gives more with it.' : ''
+
+    return `- \`${usage(command)}\`: ${command.description.replace(/\.?$/, '.')}${account}`
+  })
+
+  return [
+    `All commands of this CLI version. \`${manifest.name} commands\` prints them with every option, its type and default, examples and the exit codes.`,
+    '',
+    ...lines,
+  ].join('\n')
+}
+
+/** Text for a person: each command, what it does and an example */
+export function manifestText(manifest: Manifest, launcher: string) {
+  return manifest.commands
+    .map(command =>
+      [
+        `${launcher} ${usage(command)}`,
+        `  ${command.description}${command.signIn === 'required' ? ' (requires sign-in)' : ''}`,
+        ...command.examples.slice(0, 1).map(example => `  e.g. ${launcher} ${example}`),
+      ].join('\n')
+    )
+    .join('\n\n')
+}
+
+/** Replaces the text between `<!-- name:start -->` and `<!-- name:end -->`; null when the markers are missing */
+export function replaceGenerated(document: string, name: string, body: string): string | null {
+  const start = `<!-- ${name}:start -->`
+  const end = `<!-- ${name}:end -->`
+  const from = document.indexOf(start)
+  const to = document.indexOf(end)
+
+  if (from < 0 || to < from) return null
+
+  return `${document.slice(0, from + start.length)}\n${body}\n${document.slice(to)}`
+}
