@@ -1,5 +1,6 @@
 // Text a person reads in a terminal. With --json the CLI prints the service's JSON instead; that output is the agents' contract
 import { z } from 'zod'
+import { detectAgent } from './output.js'
 
 // Server text reaches a terminal: remove control characters so a response cannot inject ANSI or OSC escape sequences
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this function
@@ -16,7 +17,8 @@ const clean = (value: string) =>
     .map(line => printable(line).replace(/\*\*(.+?)\*\*/g, (_, inner: string) => bold(inner)))
     .join('\n')
 
-const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== 'dumb'
+// Colour is for a person: not in a pipe, not under an agent, never with NO_COLOR
+const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== 'dumb' && !detectAgent(process.env).agent
 
 const style = (code: string) => (text: string) => (color ? `\u001b[${code}m${text}\u001b[0m` : text)
 
@@ -354,6 +356,7 @@ export const doctorSchema = z.object({
   update: z.object({ installed: z.boolean(), current: z.string(), latest: z.string().nullable(), available: z.boolean(), command: z.string() }),
   skills: z.array(z.object({ path: z.string(), status: z.string(), version: z.string().nullable() })),
   nextStep: z.string().nullable(),
+  output: z.object({ mode: z.string(), reason: z.string(), agent: z.string().nullable(), detail: z.string() }).optional(),
 })
 
 export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
@@ -366,6 +369,7 @@ export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
     row(value.authenticated, 'Account', value.authenticated ? 'signed in' : 'not signed in'),
     row(null, 'Session', value.configPath),
     row(!value.update.available, 'CLI', cli),
+    ...(value.output ? [row(null, 'Output', `${printable(value.output.mode)} (${printable(value.output.detail)})`)] : []),
   ]
 
   if (!value.skills.length) lines.push(row(null, 'Skill', 'not installed in any agent'))

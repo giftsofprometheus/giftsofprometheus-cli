@@ -36,6 +36,8 @@ async function harness(handler) {
           PATH: '',
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
           ...env,
         },
         timeout: 15000,

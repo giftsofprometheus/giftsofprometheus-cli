@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { z } from 'zod'
-import { Command } from 'commander'
+import { Command, Option } from 'commander'
 import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import * as text from './render.js'
 import { printable } from './render.js'
+import { detectAgent, OUTPUT_MODES, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
 
@@ -140,6 +141,36 @@ async function readState<T>(file: string, schema: z.ZodType<T & { base: string }
     return null
   }
 }
+
+/** The output mode the flags ask for; two different ones are refused */
+function outputFlag(): OutputMode | undefined {
+  const options = program.opts<{ json?: boolean; text?: boolean; output?: OutputMode }>()
+  const fromOption = options.output !== undefined && program.getOptionValueSource('output') === 'cli' ? options.output : undefined
+  const asked = new Set([...(options.json ? ['json' as const] : []), ...(options.text ? ['text' as const] : []), ...(fromOption ? [fromOption] : [])])
+
+  if (asked.size > 1) throw new ApiError('Choose one output mode: --json, --text or -o text|json')
+
+  return [...asked][0]
+}
+
+let resolvedOutput: Output | undefined
+
+/** Resolved once the options are parsed; before that (a parse error) a conflict of flags falls back to the environment */
+function output(): Output {
+  if (resolvedOutput) return resolvedOutput
+
+  let flag: OutputMode | undefined
+
+  try {
+    flag = outputFlag()
+  } catch {
+    flag = undefined
+  }
+
+  return resolveOutput(flag, process.env, Boolean(process.stdout.isTTY))
+}
+
+const jsonMode = () => output().mode === 'json'
 
 // Set when a command returns a response it could not check; the text form then shows it as JSON instead of reading it
 let unchecked = false
@@ -277,9 +308,9 @@ function inboxHint(header: string | null) {
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
 const escapeC1 = (json: string) => json.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
-// With --json: one JSON document for agents. Without it: text for a person, or indented JSON where a command has no text form
+// JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
 function out<Args extends unknown[]>(value: unknown, render: Render<Args> | undefined, args: Args) {
-  const json = program.opts().json
+  const json = jsonMode()
 
   console.log(json ? JSON.stringify(value) : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2))))
 
@@ -293,7 +324,7 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
 const SIGN_IN_STEPS =
   'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher and --json, give the user verificationUrl and userCode in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.'
 
-const interactive = () => !program.opts().json && Boolean(process.stdin.isTTY && process.stderr.isTTY)
+const interactive = () => !jsonMode() && Boolean(process.stdin.isTTY && process.stderr.isTTY)
 
 function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, render?: Render<Args>) {
   return async (...args: Args) => {
@@ -315,12 +346,12 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
       const status = e instanceof ApiError ? e.status : 1
       const code = e instanceof ApiError ? e.code : undefined
       // On 401 the CLI's own steps win: they say how to sign in from an agent, which the service cannot know. A person runs login
-      const signIn = program.opts().json ? SIGN_IN_STEPS : `sign in with ${cmd()} login, then repeat this command`
+      const signIn = jsonMode() ? SIGN_IN_STEPS : `sign in with ${cmd()} login, then repeat this command`
       const nextStep = status === 401 ? signIn : e instanceof ApiError ? e.nextStep : undefined
 
       const findings = e instanceof ApiError ? e.findings : undefined
 
-      if (program.opts().json)
+      if (jsonMode())
         console.log(
           JSON.stringify({ error: { message, status, ...(code ? { code } : {}), ...(nextStep ? { nextStep } : {}), ...(findings ? { findings } : {}) } })
         )
@@ -371,7 +402,7 @@ const detectedLauncher = /[\\/]_npx[\\/]/.test(packageRoot)
 // --json output keeps the commands it has always named: agents follow them, and the skill says how to run the CLI
 const jsonLauncher = /[\\/]_npx[\\/]/.test(packageRoot) ? 'npx @giftsofprometheus/cli' : 'giftsofprometheus'
 
-const cmd = () => (program.opts().json ? jsonLauncher : detectedLauncher)
+const cmd = () => (jsonMode() ? jsonLauncher : detectedLauncher)
 
 const context = { launcher: detectedLauncher, base }
 
@@ -749,7 +780,7 @@ const loginPrompt = (device: DeviceLogin) => ({
   verificationUrl: verificationUrl(device.userCode).href,
   userCode: device.userCode,
   expiresIn: Math.max(0, Math.round((device.deadline - Date.now()) / 1000)),
-  nextStep: `Give the user ${program.opts().json ? 'verificationUrl and userCode' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${cmd()}${program.opts().json ? ' --json' : ''} login --wait\` (it waits for the confirmation), then repeat the command that needed the account.`,
+  nextStep: `Give the user ${jsonMode() ? 'verificationUrl and userCode' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${cmd()}${jsonMode() ? ' --json' : ''} login --wait\` (it waits for the confirmation), then repeat the command that needed the account.`,
 })
 
 /** Without a flag: start and wait in one run. `--start` returns the link at once so an agent can show it; `--wait` finishes that login */
@@ -774,7 +805,7 @@ async function login(options: { start?: boolean; wait?: boolean }) {
 
   console.error(`Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
 
-  if (!program.opts().json) console.error(text.dim('Waiting for the confirmation…'))
+  if (!jsonMode()) console.error(text.dim('Waiting for the confirmation…'))
 
   return waitLogin(device)
 }
@@ -856,11 +887,17 @@ program.exitOverride()
 
 program.configureOutput({
   outputError: (str, write) => {
-    if (!program.opts().json) write(str)
+    if (!jsonMode()) write(str)
   },
 })
 
-program.name('giftsofprometheus').description('Gifts of Prometheus catalog and personal account').version(version).option('--json', 'machine-readable output')
+program
+  .name('giftsofprometheus')
+  .description('Gifts of Prometheus catalog and personal account')
+  .version(version)
+  .option('--json', 'JSON output: one document on stdout; the default for agents and pipes')
+  .option('--text', 'text for a person, also in a pipe or under an agent')
+  .addOption(new Option('-o, --output <mode>', 'output mode').choices(OUTPUT_MODES).env('GOP_OUTPUT'))
 
 program
   .command('login')
@@ -950,6 +987,8 @@ program
           // `installed: false` for npx and source runs: they already use the version they asked for
           update: { installed, current: version, latest, available: Boolean(installed && latest && newerVersion(latest, version)), command: updateCommand },
           skills: skills.map(skill => ({ path: skill.path, status: skill.status, version: skill.version })),
+          // The output mode and why: an agent that gets text, or a person who gets JSON, sees what to change
+          output: output(),
           nextStep: !reachable ? 'Check GIFTSOFPROMETHEUS_URL and server availability' : !authenticated ? 'Run giftsofprometheus login' : null,
         }
       },
@@ -1207,7 +1246,7 @@ talks
         const parsed = whole || served?.success ? null : contentShape.safeParse(raw)
 
         if (parsed && !parsed.success) {
-          if (program.opts().json) throw parsed.error
+          if (jsonMode()) throw parsed.error
           unchecked = true
         }
 
@@ -1812,14 +1851,7 @@ async function readStdin() {
 }
 
 /** The agent that runs the CLI, from the variables these agents set; only a label on the page record */
-const detectedAgent = () =>
-  process.env.CLAUDECODE
-    ? 'claude-code'
-    : process.env.CODEX_SANDBOX || process.env.CODEX_THREAD_ID
-      ? 'codex'
-      : process.env.CURSOR_TRACE_ID
-        ? 'cursor'
-        : undefined
+const detectedAgent = () => detectAgent(process.env).name
 
 type AccessOptions = { visibility?: string; password?: string; confirmPublic?: boolean }
 
@@ -2124,6 +2156,7 @@ skill
 let skipNotice = false
 
 program.hook('preAction', (_, action) => {
+  resolvedOutput = resolveOutput(outputFlag(), process.env, Boolean(process.stdout.isTTY))
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
 
@@ -2133,7 +2166,7 @@ program
   .catch(e => {
     if (e.code === 'commander.helpDisplayed' || e.code === 'commander.version') return
 
-    if (program.opts().json) console.log(JSON.stringify({ error: { message: e.message, status: 1 } }))
+    if (jsonMode()) console.log(JSON.stringify({ error: { message: e.message, status: 1 } }))
     else if (!e.code?.startsWith('commander.')) console.error(printable(String(e.message)))
     process.exitCode = 1
   })

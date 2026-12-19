@@ -55,6 +55,8 @@ test('share commands call the account API with the answer, the access mode and t
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
           CLAUDECODE: '1',
         },
         timeout: 5000,
