@@ -67,7 +67,7 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
 
     const connect = await cli(['telegram', 'connect'])
-    assert.equal(connect.code, 0)
+    assert.equal(connect.code, 3, 'the user opens the link in Telegram next')
     assert.deepEqual(requests.at(-1), { path: '/api/knowledge/telegram/link', method: 'POST' })
     assert.deepEqual(JSON.parse(connect.output), { linked: null, link })
 

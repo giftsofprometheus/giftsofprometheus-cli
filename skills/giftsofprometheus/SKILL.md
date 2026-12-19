@@ -28,7 +28,7 @@ Then run `giftsofprometheus doctor`:
 
 Do not stop the task to send the user to the terminal. When a command needs an account (passage search, transcripts, favorites, profile, feed, inbox, `onboarding finish`) or fails with status 401: if the user asked for this action, sign in right away; if you chose the command yourself, offer the sign-in in one line first and sign in after they agree.
 
-1. Run `giftsofprometheus login --start`. It returns `verificationUrl`, `userCode` and `nextStep` at once and tries to open the browser.
+1. Run `giftsofprometheus login --start`. It returns `verificationUrl`, `userCode` and `nextStep` at once, tries to open the browser and exits with code 3: a person acts next.
 2. Tell the user in one message to open the link and confirm the code, and end your turn: many chats show your text only then, and the user cannot confirm a code they have not seen.
 3. When they reply, run `giftsofprometheus login --wait`. It returns `{"signedIn":true}` after the confirmation and waits up to `expiresIn` seconds, so give the command a long timeout.
 4. Repeat the command that needed the account and continue.
@@ -241,6 +241,16 @@ When the user asks what their interests are, run `profile get` and show the ques
 
 ## Errors
 
-In JSON mode a failure prints `{"error":{"message","status","code","nextStep"}}` and exits with code 1. `code` and `nextStep` are present when the service sent them: decide by `code` (for example `talk_not_found`, `unknown_recommendation`, `rate_limited`), follow `nextStep`, and show `message` to the user as it is. Status 401 means the session is missing, expired or revoked: sign in as described in Sign in and repeat the command. Code `cli_required` means the request did not come from the CLI: run the command through the CLI as described in Setup. An `unknown option` error for an option this skill names (for example `--reading`) means the installed CLI is older than this skill: offer `update.command` from `doctor` and run it after the user agrees.
+In JSON mode stdout holds only data. A failure prints `{"error":{"message","status","code","nextStep"}}` on stderr and leaves stdout empty.
+
+The exit code says who acts next:
+
+- `0`: done.
+- `1`: failed; decide by `code` as below.
+- `2`: a bad call (code `invalid_usage`): an unknown command, option or value. Fix the call from `message` and run it again; do not ask the user.
+- `3`: a person is needed: a sign-in, a confirmation in the browser or in Telegram, consent to a public page. Give the user the link, the code or the question in one message and end your turn.
+- `4`: the person has not answered yet. Run the command in `nextStep` (a `--wait`) to keep waiting.
+
+`code` and `nextStep` are present when the service sent them: decide by `code` (for example `talk_not_found`, `unknown_recommendation`, `rate_limited`), follow `nextStep`, and show `message` to the user as it is. Status 401 means the session is missing, expired or revoked: sign in as described in Sign in and repeat the command. Code `cli_required` means the request did not come from the CLI: run the command through the CLI as described in Setup. An `unknown option` error for an option this skill names (for example `--reading`) means the installed CLI is older than this skill: offer `update.command` from `doctor` and run it after the user agrees.
 
 The CLI repeats a request twice by itself after a connection failure or a 502, 503 or 504 from the proxy (not `suggest` and `inbox`, which the service may have handled). If it still fails with "The service is temporarily unavailable" or "The service is unreachable", tell the user in one line, wait a minute and try once more before you stop.

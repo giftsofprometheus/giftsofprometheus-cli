@@ -165,8 +165,9 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
     const first = await cli(home, project, ['onboarding', 'react', '1=like'])
     assert.match(first.stderr, /skills\/giftsofprometheus is older than this CLI\. Run: giftsofprometheus skill update/)
     assert.doesNotMatch(first.stderr, /is available/, 'npx and source runs are not offered a CLI update')
-    JSON.parse(first.stdout)
-    assert.equal((await cli(home, project, ['onboarding', 'react', '1=like'])).stderr, '', 'only once a day')
+    assert.equal(first.stdout, '', 'stdout holds only data')
+    assert.equal(JSON.parse(first.stderr.split('\n')[0]).error.code, 'invalid_usage')
+    assert.doesNotMatch((await cli(home, project, ['onboarding', 'react', '1=like'])).stderr, /Update:/, 'only once a day')
 
     const update = JSON.parse((await cli(home, project, ['skill', 'update'])).stdout)
     assert.deepEqual(update.updated, [{ path: '~/.agents/skills/giftsofprometheus', from: '0.1.3' }])
@@ -183,7 +184,7 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
       JSON.parse((await cli(home, project, ['doctor'])).stdout).skills.map(s => s.status),
       ['current', 'current', 'linked']
     )
-    assert.equal((await cli(home, project, ['onboarding', 'react', '1=like'], { GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' })).stderr, '')
+    assert.doesNotMatch((await cli(home, project, ['onboarding', 'react', '1=like'], { GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' })).stderr, /Update:/)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

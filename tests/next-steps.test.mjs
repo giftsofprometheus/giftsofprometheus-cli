@@ -123,7 +123,7 @@ test('login --start tells the agent to show the link and the code and end the tu
 
   try {
     const started = await h.cli(['--json', 'login', '--start'])
-    assert.equal(started.code, 0, started.stderr)
+    assert.equal(started.code, 3, 'the user confirms the code next')
     const prompt = JSON.parse(started.stdout)
     assert.equal(prompt.userCode, 'ABCD-1234')
     assert.equal(
@@ -132,7 +132,7 @@ test('login --start tells the agent to show the link and the code and end the tu
     )
 
     const text = await h.cli(['login', '--start'])
-    assert.equal(text.code, 0, text.stderr)
+    assert.equal(text.code, 3, text.stderr)
     assert.match(
       text.stdout,
       /confirm the code ABCD-1234 within 1 min\.\nNext: Give the user the link and the code in one message and end your turn, .* run `giftsofprometheus login --wait`/

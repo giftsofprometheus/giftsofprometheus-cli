@@ -116,9 +116,12 @@ test('react records what the user said, and personalize rewrites only the loaded
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -140,7 +143,7 @@ test('react records what the user said, and personalize rewrites only the loaded
     }
 
     const count = requests.length
-    assert.equal((await cli(['talks', 'react', 'good', 'love'])).code, 1)
+    assert.equal((await cli(['talks', 'react', 'good', 'love'])).code, 2)
     assert.equal(requests.length, count, 'an unknown reaction sends nothing')
 
     const folder = join(config, 'skill')
@@ -208,7 +211,7 @@ test('react records what the user said, and personalize rewrites only the loaded
     })
     assert.equal(requests.at(-1).body.suggested, 2)
     assert.equal(await tail(), undefined, 'nothing from reading is written before the user agrees')
-    assert.equal((await cli(['skill', 'personalize', '--file', file, '--reading', 'maybe'])).code, 1)
+    assert.equal((await cli(['skill', 'personalize', '--file', file, '--reading', 'maybe'])).code, 2)
 
     const agreed = await cli(['skill', 'personalize', '--file', file, '--reading', 'agree'])
     assert.deepEqual(agreed.data, {
@@ -311,7 +314,7 @@ test('react records what the user said, and personalize rewrites only the loaded
 
     const other = join(config, 'other.md')
     await writeFile(other, `---\nname: something-else\n${stock}\n---\n`)
-    assert.equal((await cli(['skill', 'personalize', '--file', other])).code, 1, 'another skill is never touched')
+    assert.equal((await cli(['skill', 'personalize', '--file', other])).code, 2, 'another skill is never touched')
 
     if (process.getuid?.() !== 0) {
       await writeFile(file, `---\nname: giftsofprometheus\n${stock}\n---\nBody\n`)
