@@ -54,13 +54,17 @@ export const talkSchema = z.object({
   publication: z.object({ url: z.string().nullish() }).nullish(),
   reason: z.string().nullish(),
   bookmarked: z.boolean().nullish(),
+  // The site page of the talk from the service, with the recId of the list when it has one; an older service sends none
+  url: z.string().nullish(),
 })
 
 type Talk = z.infer<typeof talkSchema>
 
 type Context = { launcher: string; base: string }
 
-const talkUrl = (context: Context, slug: string) => `${context.base}/talks/${encodeURIComponent(slug)}`
+/** The page the service names; without it (an older service) the CLI builds the address from the slug */
+const talkUrl = (context: Context, talk: Pick<Talk, 'slug' | 'url'>) =>
+  talk.url ? printable(talk.url) : `${context.base}/talks/${encodeURIComponent(talk.slug)}`
 
 const people = (talk: Talk) => talk.speakers.map(s => (s.organization ? `${s.name} (${s.organization})` : s.name)).join(', ')
 
@@ -78,7 +82,7 @@ function card(context: Context, talk: Talk, n: number) {
   if (tldr(talk)) lines.push(`   ${printable(tldr(talk))}`)
 
   if (talk.reason) lines.push(`   ${dim('Why:')} ${printable(talk.reason)}`)
-  lines.push(`   ${dim(talkUrl(context, talk.slug))}`)
+  lines.push(`   ${dim(talkUrl(context, talk))}`)
 
   return lines.join('\n')
 }
@@ -203,7 +207,7 @@ export function talkDetails(context: Context, talk: Talk) {
   if (talk.topics.length) lines.push(dim(`Topics: ${printable(talk.topics.map(t => t.title).join(', '))}`))
 
   if (talk.description) lines.push('', clean(talk.description))
-  lines.push('', `${dim('Page:')}  ${talkUrl(context, talk.slug)}`)
+  lines.push('', `${dim('Page:')}  ${talkUrl(context, talk)}`)
 
   if (talk.publication?.url) lines.push(`${dim('Video:')} ${printable(talk.publication.url)}`)
 
@@ -260,13 +264,14 @@ export const passagesSchema = z.object({
 })
 
 export function passages(context: Context, value: z.infer<typeof passagesSchema>) {
-  if (!value.items.length) return 'Nothing found. Try other wording or another language.'
+  if (!value.items.length) return 'No passages found.'
 
   return value.items
     .map((item, i) => {
       const lines = [`${dim(`${i + 1}.`)} ${bold(printable(item.talk.title))}`]
 
       if (meta(item.talk)) lines.push(`   ${dim(printable(meta(item.talk)))}`)
+      lines.push(`   ${dim(talkUrl(context, item.talk))}`)
 
       for (const passage of item.passages) {
         lines.push('', `   ${dim(`[${clock(passage.startMs)}]${passage.chapter ? ` ${printable(passage.chapter)}` : ''}`)}`)
@@ -373,13 +378,13 @@ export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
   return lines.join('\n')
 }
 
-export const loginPromptSchema = z.object({ verificationUrl: z.string(), userCode: z.string(), expiresIn: z.number() })
+export const loginPromptSchema = z.object({ verificationUrl: z.string(), userCode: z.string(), expiresIn: z.number(), nextStep: z.string().optional() })
 
 export function loginPrompt(context: Context, value: z.infer<typeof loginPromptSchema>) {
   return [
     `Open ${value.verificationUrl}`,
     `and confirm the code ${bold(value.userCode)} within ${Math.ceil(value.expiresIn / 60)} min.`,
-    `Then run: ${context.launcher} login --wait`,
+    value.nextStep ? `Next: ${printable(value.nextStep)}` : `Then run: ${context.launcher} login --wait`,
   ].join('\n')
 }
 
@@ -401,6 +406,7 @@ const briefSchema = z.object({
   speakers: z.array(z.string()),
   event: z.string().nullable(),
   reason: z.string().optional(),
+  url: z.string().optional(),
 })
 
 const fromBrief = (t: z.infer<typeof briefSchema>): Talk => ({
@@ -411,6 +417,7 @@ const fromBrief = (t: z.infer<typeof briefSchema>): Talk => ({
   topics: [],
   event: t.event ? { name: t.event } : null,
   reason: t.reason,
+  url: t.url,
 })
 
 export const deckSchema = z.object({ deck: z.array(briefSchema.extend({ n: z.number() })) })

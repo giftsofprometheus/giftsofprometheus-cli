@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Talks carry `url`, the page of the talk on the site with the `recId` of the list when it has one (giftsofprometheus GOP-203). Text output prints it for every talk, also under the talk of an `ask` result; `--json` keeps it, and onboarding cards keep it too. Without it (an older service) the CLI builds the page from the slug as before.
+- `login --start` returns `nextStep`: give the user the link and the code in one message and end the turn, then run `login --wait` when they reply. The text output prints it as `Next:`. The sign-in steps of a 401 say the same.
+- An `ask` without passages prints a `Next:` line on stderr: do not repeat the search with new wordings of the same question, tell the user the catalog has no talk on it, offer `suggest`. The text output says `No passages found.` instead of advising other wordings.
+- Skill: a talk link is its `url`; after `login --start` the agent ends its turn so the user sees the code, and runs `login --wait` when they reply; an empty `ask` is not repeated with new wordings.
+- Release after the service sends `url` in talk summaries.
+
 ## 0.16.1
 
 - Skill: the editor sees only what the request holds and the email of the account, not the task and topics of the profile (the service no longer sends them).

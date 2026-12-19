@@ -291,7 +291,7 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
 
 // What an agent must do on 401. It is in the error itself, so an agent without the skill also knows to sign the user in
 const SIGN_IN_STEPS =
-  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher and --json, give the user verificationUrl and userCode in one line, run `login --wait` (it waits for the confirmation), then repeat this command.'
+  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher and --json, give the user verificationUrl and userCode in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.'
 
 const interactive = () => !program.opts().json && Boolean(process.stdin.isTTY && process.stderr.isTTY)
 
@@ -741,10 +741,15 @@ async function startLogin(): Promise<DeviceLogin> {
   return { base, deviceCode: data.device_code, userCode: data.user_code, interval: data.interval ?? 5, deadline: Date.now() + (data.expires_in ?? 900) * 1000 }
 }
 
+/**
+ * The link and the code, and what an agent does next: an agent that goes straight to `login --wait` leaves the user without
+ * the code, since many chats show the agent's text only when its turn ends (GOP-203)
+ */
 const loginPrompt = (device: DeviceLogin) => ({
   verificationUrl: verificationUrl(device.userCode).href,
   userCode: device.userCode,
   expiresIn: Math.max(0, Math.round((device.deadline - Date.now()) / 1000)),
+  nextStep: `Give the user ${program.opts().json ? 'verificationUrl and userCode' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${cmd()}${program.opts().json ? ' --json' : ''} login --wait\` (it waits for the confirmation), then repeat the command that needed the account.`,
 })
 
 /** Without a flag: start and wait in one run. `--start` returns the link at once so an agent can show it; `--wait` finishes that login */
@@ -963,7 +968,7 @@ program
   .option('--per-talk <n>', 'maximum passages per talk (1-3)')
   .action(
     run(
-      (query: string, options: { q: string[]; limit?: string; perTalk?: string }) => {
+      async (query: string, options: { q: string[]; limit?: string; perTalk?: string }) => {
         const queries = askQueries([query, ...options.q])
 
         const number = z.string().regex(/^\d+$/)
@@ -975,11 +980,25 @@ program
 
         if (options.perTalk !== undefined) params.set('perTalk', number.parse(options.perTalk))
 
-        return request(`/api/knowledge/passages?${params}`)
+        const result = await request(`/api/knowledge/passages?${params}`)
+
+        if (emptyPassages.safeParse(result).success) hint(emptyAskHint())
+
+        return result
       },
       view(text.passagesSchema, value => text.passages(context, value))
     )
   )
+
+// An answer of /api/knowledge/passages without a single talk
+const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
+
+/**
+ * After an empty `ask`: the search already matched the meaning of every formulation, so new wordings of the same question
+ * find nothing either. Agents repeated it dozens of times without this (GOP-203)
+ */
+const emptyAskHint = () =>
+  `Next: no talk in the catalog has a passage on this. Do not repeat the search with new wordings of the same question. Tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
 
 /** The service takes one to three texts of up to 200 characters; a plain message tells an agent what to drop */
 function askQueries(values: string[]) {
@@ -1375,6 +1394,7 @@ const card = z.object({
   speakers: z.array(z.object({ name: z.string() })).default([]),
   topics: z.array(z.object({ title: z.string() })).default([]),
   event: z.object({ name: z.string() }).nullish(),
+  url: z.string().optional(),
 })
 
 // A card keeps what an agent shows in a list: the summary's first paragraph, without the bullets, links and media fields
@@ -1386,6 +1406,8 @@ function brief(t: z.infer<typeof card>) {
     speakers: t.speakers.map(s => s.name),
     topics: t.topics.map(s => s.title),
     event: t.event?.name ?? null,
+    // The site page from the service; an older service sends none
+    ...(t.url ? { url: t.url } : {}),
   }
 }
 

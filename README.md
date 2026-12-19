@@ -164,7 +164,7 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `onboarding deck [--interest тема=уровень] [--query-text текст]` | Новый черновик по темам (`interested`, `not_interested`) и до 8 пронумерованных докладов для оценки | |
 | `onboarding react <номер>=like\|dislike\|skip…` | Оценить доклады из колоды по номерам и получить рекомендации, к которым они ведут | |
 | `onboarding finish [--query-text текст]` | Сохранить черновик в аккаунт | ✓ |
-| `login [--start\|--wait]`, `logout`, `whoami`, `doctor` | Вход, выход, текущий аккаунт, проверка настройки. `login --start` сразу печатает ссылку и код, `login --wait` ждёт подтверждения | |
+| `login [--start\|--wait]`, `logout`, `whoami`, `doctor` | Вход, выход, текущий аккаунт, проверка настройки. `login --start` сразу печатает ссылку, код и следующий шаг для агента, `login --wait` ждёт подтверждения | |
 | `skill [--path]` | Skill для агента | |
 | `skill update [--force]` | Обновить установленные копии skill до версии CLI | |
 | `skill personalize --file <путь> [--reading agree\|decline]` | Добавить ваши темы в описание skill: интересы, а с вашего согласия и темы из вашей активности | ✓ |
