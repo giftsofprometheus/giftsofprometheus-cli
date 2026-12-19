@@ -140,6 +140,8 @@ async function harness(program = executable) {
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
           // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
           GOP_OUTPUT: 'text',
+          // A person runs these, also when the tests run under an agent
+          GOP_AGENT: '0',
         },
         timeout: 10000,
       })
@@ -160,7 +162,10 @@ test('without --json commands print text for a person; with --json the same comm
 
   try {
     // The agent contract is unchanged: doctor names the plain command, talks content keeps its hint
-    assert.equal(JSON.parse((await h.cli(['--json', 'doctor'])).stdout).nextStep, 'Run giftsofprometheus login')
+    assert.equal(
+      JSON.parse((await h.cli(['--json', 'doctor'])).stdout).nextStep,
+      'Sign in when the user agrees: run giftsofprometheus login --start and follow its nextStep'
+    )
 
     // A weak search of a guest: stdout stays the service's JSON with `alternatives`, stderr names the shorter query to run and
     // says that transcript search needs a sign-in the user agrees to
@@ -332,7 +337,10 @@ test('hints name the launcher that ran the CLI for a person; --json keeps the pl
   const npx = await launched('_npx', '0123abcd')
 
   try {
-    assert.equal(JSON.parse((await npx.cli(['--json', 'doctor'])).stdout).nextStep, 'Run giftsofprometheus login')
+    assert.equal(
+      JSON.parse((await npx.cli(['--json', 'doctor'])).stdout).nextStep,
+      'Sign in when the user agrees: run giftsofprometheus login --start and follow its nextStep'
+    )
     assert.match((await npx.cli(['doctor'])).stdout, /Next: run npx @giftsofprometheus\/cli login\n$/)
   } finally {
     await npx.close()

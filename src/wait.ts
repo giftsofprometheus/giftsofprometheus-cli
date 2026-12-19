@@ -1,4 +1,4 @@
-// Waiting for a person (GOP-209): a sign-in confirmed in the browser, Telegram linked in the bot. One shape for every wait,
+// Waiting for a person: a sign-in confirmed in the browser, Telegram linked in the bot. One shape for every wait,
 // a pending request reused while it lives, and a limit on one wait, so an agent never hangs on a person
 
 /** One `--wait` waits at most this long by default; agents run commands with a timeout of about two minutes */
@@ -26,8 +26,11 @@ export const pendingDocument = (url: string | null, code: string | null, expires
   nextStep,
 })
 
-/** A pending request that can still be used: it does not expire within the margin */
+/** A pending request worth giving to a person again: it does not expire within the margin */
 export const reusable = (expiresAt: number, now = Date.now()) => expiresAt - now > REUSE_MARGIN_MS
+
+/** A pending request the person may still act on: a wait goes on with it until it expires */
+export const living = (expiresAt: number, now = Date.now()) => expiresAt > now
 
 /** One poll: done with a value, not yet, or not yet and poll slower */
 export type Poll<T> = { done: T } | { pending: true; slowDown?: boolean }
@@ -35,23 +38,27 @@ export type Poll<T> = { done: T } | { pending: true; slowDown?: boolean }
 export type WaitResult<T> = { done: T } | { expired: true } | { limit: true; interval: number }
 
 /**
- * Polls until the person acts, the request expires, or this wait reaches `limitMs`; the first poll goes out at once. `interval` is in seconds and grows on
- * `slow_down`; the result gives the last one back, so the next wait starts with it.
+ * Polls until the person acts, the request expires, or the wait reaches `deadline` (a time, not a duration: the reads
+ * before the wait count against it too); the first poll goes out at once and gets the deadline, so a slow one is cut
+ * there. `interval` is in seconds and grows on `slow_down`; the result gives the last one back, so the next wait starts
+ * with it. Expired means the request is past its expiry now; a next poll that would land after it only ends this wait,
+ * and the service says whether the request still holds.
  */
 export async function waitFor<T>(options: {
-  poll: () => Promise<Poll<T>>
+  poll: (deadline: number) => Promise<Poll<T>>
   interval: number
   expiresAt: number
-  limitMs: number
+  deadline: number
+  now?: () => number
   sleep: (ms: number) => Promise<void>
   onSlowDown?: (interval: number) => Promise<void>
 }): Promise<WaitResult<T>> {
+  const now = options.now ?? Date.now
   let interval = options.interval
-  const until = Math.min(options.expiresAt, Date.now() + options.limitMs)
 
   // The first poll goes out at once: the person may have acted long before this wait started
   for (;;) {
-    const result = await options.poll()
+    const result = await options.poll(options.deadline)
 
     if ('done' in result) return result
 
@@ -60,9 +67,9 @@ export async function waitFor<T>(options: {
       await options.onSlowDown?.(interval)
     }
 
-    if (Date.now() + interval * 1000 > until) break
+    if (now() >= options.expiresAt) return { expired: true }
+
+    if (now() + interval * 1000 > Math.min(options.deadline, options.expiresAt)) return { limit: true, interval }
     await options.sleep(interval * 1000)
   }
-
-  return Date.now() + interval * 1000 > options.expiresAt ? { expired: true } : { limit: true, interval }
 }

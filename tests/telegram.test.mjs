@@ -17,6 +17,8 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
   const requests = []
   // How many status reads answer «not linked» before the bot reports the link
   let pending = 0
+  // How long a status read takes
+  let delay = 0
 
   const server = createServer((request, response) => {
     requests.push({ path: request.url, method: request.method })
@@ -24,10 +26,12 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
 
     if (request.url === '/api/knowledge/telegram/link') response.end(JSON.stringify({ linked: null, link }))
     else if (request.url === '/api/knowledge/telegram') {
-      if (pending > 0) {
-        pending--
-        response.end(JSON.stringify({ linked: null, link: null }))
-      } else response.end(JSON.stringify(linked))
+      setTimeout(() => {
+        if (pending > 0) {
+          pending--
+          response.end(JSON.stringify({ linked: null, link: null }))
+        } else response.end(JSON.stringify(linked))
+      }, delay)
     } else {
       response.statusCode = 404
       response.end('{}')
@@ -97,13 +101,30 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
     assert.equal(still.url, link.url)
     assert.match(still.nextStep, /Run `giftsofprometheus --json telegram status --wait` again/)
     assert.equal((await cli(['--no-fail', 'telegram', 'connect', '--wait', '--timeout', '1'])).code, 0, '--no-fail turns 4 into 0')
+
+    // A person reads the same wait as text, with its next step
+    const humanWait = await cli(['telegram', 'status', '--wait', '--timeout', '1'], false)
+    assert.equal(humanWait.code, 4)
+    assert.match(
+      humanWait.output,
+      /Still waiting[\s\S]*start=link_AbCdEf1234[\s\S]*Next: Telegram is not linked yet\. Run `giftsofprometheus telegram status --wait` again/
+    )
+
+    // --timeout bounds a slow status read too, the first one included
+    delay = 5000
+    const slowStarted = Date.now()
+    const slow = await cli(['telegram', 'status', '--wait', '--timeout', '1'])
+    assert.equal(slow.code, 4, slow.stderr)
+    assert.ok(Date.now() - slowStarted < 3500, `the wait stops at its limit, took ${Date.now() - slowStarted} ms`)
+    assert.equal(JSON.parse(slow.output).url, link.url, 'the link stays for the next wait')
+    delay = 0
     assert.equal((await cli(['telegram', 'status', '--timeout', '5'])).code, 2, '--timeout goes with --wait')
 
     pending = 1
     const before = requests.length
     const waited = await cli(['telegram', 'connect', '--wait'])
     assert.equal(waited.code, 0)
-    assert.match(waited.stderr, /start=link_AbCdEf1234/, 'the link is shown before the wait')
+    assert.equal(waited.stderr, '', 'JSON keeps the link in the answer, not as a line on stderr')
     assert.deepEqual(JSON.parse(waited.output), linked)
     assert.deepEqual(
       requests.slice(before).map(item => item.path),
@@ -115,6 +136,13 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
     const status = await cli(['telegram', 'status'], false)
     assert.equal(status.code, 0)
     assert.match(status.output, /Telegram is linked as @tester: project news on, weekly letter on/)
+
+    // Nothing to wait on: no saved link, so the agent is sent to connect instead of a wait that never ends
+    pending = Infinity
+    const nothing = await cli(['telegram', 'status', '--wait', '--timeout', '1'])
+    assert.equal(nothing.code, 1)
+    assert.equal(JSON.parse(nothing.stderr).error.code, 'telegram_link_missing')
+    assert.match(JSON.parse(nothing.stderr).error.nextStep, /telegram connect/)
   } finally {
     server.close()
     await rm(config, { recursive: true, force: true })
