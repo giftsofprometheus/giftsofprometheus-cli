@@ -9,20 +9,33 @@ import { test } from 'node:test'
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
-test('feedback reaches the project with or without a session, and every JSON error names it', async () => {
+test('feedback reaches the project anonymously, and a JSON error of the CLI names it', async () => {
   const requests = []
   let gateway = false
+  // A service from before feedback
+  let missing = false
 
   const server = createServer((request, response) => {
     let body = ''
     request.on('data', chunk => (body += chunk))
     request.on('end', () => {
-      requests.push({ path: request.url, method: request.method, authorization: request.headers.authorization, body: body ? JSON.parse(body) : undefined })
+      requests.push({
+        path: request.url,
+        method: request.method,
+        authorization: request.headers.authorization,
+        client: request.headers['x-client-id'],
+        tail: request.headers['x-skill-tail'],
+        body: body ? JSON.parse(body) : undefined,
+      })
       response.setHeader('Content-Type', 'application/json')
 
-      if (request.url === '/api/knowledge/feedback') {
-        if (gateway) response.statusCode = 502
-        response.end(gateway ? '' : JSON.stringify({ id: requests.length }))
+      if (gateway) {
+        response.statusCode = 502
+        response.end('')
+      } else if (request.url === '/api/knowledge/feedback' && !missing) response.end(JSON.stringify({ id: requests.length }))
+      else if (request.url === '/api/knowledge/feedback') {
+        response.statusCode = 404
+        response.end(JSON.stringify({ error: 'Not found', code: 'not_found' }))
       } else {
         response.statusCode = 404
         response.end(JSON.stringify({ error: 'Talk not found', code: 'talk_not_found' }))
@@ -69,26 +82,29 @@ test('feedback reaches the project with or without a session, and every JSON err
       path: '/api/knowledge/feedback',
       method: 'POST',
       authorization: undefined,
+      client: undefined,
+      tail: undefined,
       body: { text: 'An empty result said nothing', command: 'talks search', version, agent: 'claude-code' },
     })
 
-    // stdin through -, and the session goes along when there is one
+    // stdin through -; a session on this machine is not sent, nor the installation id: the editor cannot tell whose agent wrote it
     await mkdir(join(config, 'giftsofprometheus'), { recursive: true, mode: 0o700 })
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
     const piped = await cli(['feedback', '-'], { input: 'The --page option of share list is missing\n', env: { CLAUDECODE: '', GOP_AGENT: '0' } })
     assert.equal(piped.code, 0, piped.stderr)
     assert.deepEqual(requests.at(-1).body, { text: 'The --page option of share list is missing', version })
-    assert.equal(requests.at(-1).authorization, 'Bearer secret')
+    assert.deepEqual([requests.at(-1).authorization, requests.at(-1).client, requests.at(-1).tail], [undefined, undefined, undefined])
 
     const before = requests.length
 
     for (const args of [
       ['feedback', 'ab'],
       ['feedback', '-'],
+      ['feedback', '--command', 'talks get', '--', '<what went wrong and what you expected>'],
     ]) {
       const refused = await cli(args)
       assert.equal(refused.code, 2, args.join(' '))
-      assert.match(JSON.parse(refused.stderr).error.message, /Use: feedback/)
+      assert.match(JSON.parse(refused.stderr).error.message, /Use: feedback|Replace <what went wrong/)
       assert.equal(JSON.parse(refused.stderr).error.feedback, undefined, 'feedback does not point to itself')
     }
 
@@ -99,12 +115,30 @@ test('feedback reaches the project with or without a session, and every JSON err
     assert.equal((await cli(['feedback', '--', 'Lost answer'])).code, 1)
     assert.equal(requests.length, before + 1)
 
-    // Every JSON error carries the ready command, with the command that failed when the CLI knows it
+    // A network failure is not the CLI's fault: no feedback command
+    const network = JSON.parse((await cli(['talks', 'get', 'missing'])).stderr).error
+    assert.match(network.message, /temporarily unavailable/)
+    assert.equal(network.feedback, undefined)
+    gateway = false
+
+    // A service from before feedback answers 404: the agent is told not to repeat it
+    missing = true
+    const old = await cli(['feedback', '--', 'Something odd'])
+    assert.equal(old.code, 1)
+    const unavailable = JSON.parse(old.stderr).error
+    assert.equal(unavailable.code, 'feedback_unavailable')
+    assert.match(unavailable.nextStep, /Do not send it again/)
+    assert.equal(unavailable.feedback, undefined)
+    missing = false
+
+    // A failure of the CLI (exit 1) carries the ready command with the command that failed
     const failed = JSON.parse((await cli(['talks', 'get', 'missing'])).stderr).error
     assert.equal(failed.feedback, "giftsofprometheus feedback --command 'talks get' -- '<what went wrong and what you expected>'")
+
+    // A bad call (exit 2) is fixed by the agent itself, and a person is not a failure (exit 3): no feedback there
     const unknown = JSON.parse((await cli(['tlks'])).stderr).error
     assert.equal(unknown.message, "unknown command 'tlks' (Did you mean talks?)")
-    assert.equal(unknown.feedback, "giftsofprometheus feedback -- '<what went wrong and what you expected>'")
+    assert.equal(unknown.feedback, undefined)
   } finally {
     server.close()
   }

@@ -126,10 +126,10 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       readme: 'Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео. Не больше 5 запросов в сутки',
     },
     feedback: {
-      signIn: 'optional',
+      signIn: 'none',
       examples: ["feedback --command 'talks search' -- 'An empty result for a Russian query did not say to try English'", 'feedback -'],
       readme:
-        'Сообщить проекту, где CLI подвёл агента: непонятная ошибка, нет нужного флага, странный результат. Вход не нужен; в каждой ошибке JSON есть готовая команда',
+        'Сообщить проекту, где CLI подвёл агента: непонятная ошибка, нет нужного флага, странный результат. Анонимно, без сессии; в ошибке JSON с кодом 1 есть готовая команда',
       stdin: ['text'],
     },
     feed: { signIn: 'required', examples: ['feed'], readme: 'Подборка по вашему профилю' },

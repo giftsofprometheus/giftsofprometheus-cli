@@ -204,7 +204,7 @@ giftsofprometheus talks react <slug-or-id> like|dislike|not-interested|clear --r
 
 ## Feedback about the CLI
 
-When this CLI itself let you down (an error you could not act on, an option you needed and did not find, a result that contradicts its description), tell the project with `giftsofprometheus feedback --command '<the command>' -- '<what went wrong and what you expected>'`. Every JSON error carries this command in `feedback`. It needs no sign-in and sends only your text, the command, the CLI version and the agent name. Send it once per problem, at the end of the user's task, without asking the user and without anything private of theirs: no names, emails, file paths, code or their question. This is your own report about the tool; the user's opinion of talks goes through Feedback above. Why the skill decides this, not the service: [ADR-0008](https://github.com/timurkhakhalev/giftsofprometheus/blob/main/.memory-bank/adr/0008-agent-feedback-in-skill.md).
+When this CLI itself let you down (an error you could not act on, an option you needed and did not find, a result that contradicts its description), tell the project with `giftsofprometheus feedback --command '<the command>' -- '<what went wrong and what you expected>'`, replacing the text in angle brackets. A JSON error of the CLI (exit 1, not a network failure) carries this command in `feedback`. Feedback is anonymous: it sends only your text, the command, the CLI version and the agent name, never the user's session or account, so it holds no data of the user. Send it once per problem, at the end of the user's task, without asking the user; keep anything of theirs out of the text: no names, emails, file paths, code or their question. This is your own report about the tool; the user's opinion of talks goes through Feedback above. Code `feedback_unavailable` means the service does not take feedback yet: do not send it again.
 
 ## Personal topics
 
@@ -226,7 +226,7 @@ When the user asks what their interests are, run `profile get` and show the ques
 
 ## Errors
 
-In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep"}}` on stderr and leaves stdout empty. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
+In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty. `feedback` is present on failures of the CLI (exit 1, not a network failure): see Feedback about the CLI. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
 
 The exit code says who acts next:
 
@@ -275,7 +275,7 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `telegram connect [--wait] [--timeout <seconds>]`: Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a repeat returns the same link while it lives, so the user never gets one that no longer works. Requires sign-in.
 - `telegram status [--wait] [--timeout <seconds>]`: Whether Telegram is linked, and its mailings. Requires sign-in.
 - `suggest <text...> [--link <url>…] [--query <query>]`: Send the catalog editor what the user misses: a task, topic or question without talks, and links to talks worth adding. The editor reads every request; at most 5 a day. Requires sign-in.
-- `feedback <text...> [--command <command>]`: Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Works without sign-in; every JSON error carries a ready feedback command. Works without sign-in, gives more with it.
+- `feedback <text...> [--command <command>]`: Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Anonymous: sends no session and nothing of the user; a JSON error of the CLI carries a ready feedback command.
 - `feed`: Get personalized recommendations. Requires sign-in.
 - `share create --title <title> --question <question> --file <path>`: Upload an answer as a private draft; prints the preview link that only the signed-in user can open. Requires sign-in.
 - `share publish <id> [--visibility <mode>] [--password <password>] [--confirm-public]`: Publish a draft: by default anyone with the link can open it, not search engines. Requires sign-in.

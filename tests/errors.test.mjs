@@ -62,7 +62,7 @@ test('repeats a request after a gateway error from the proxy and returns the ans
     const result = await cli(server.base, ['talks', 'list'])
     assert.equal(result.code, 0)
     assert.equal(JSON.parse(result.stdout).page, 1)
-    assert.equal(server.requests.length, 3)
+    assert.equal(server.requests.length, 3, 'and no feedback command: the network is not the CLI')
   } finally {
     await server.close()
   }
@@ -79,7 +79,6 @@ test('gives up after two repeats with a clear message', async () => {
       error: {
         message: 'The service is temporarily unavailable (HTTP 503). Try again in a minute.',
         status: 503,
-        feedback: "giftsofprometheus feedback --command 'talks list' -- '<what went wrong and what you expected>'",
       },
     })
     assert.equal(server.requests.length, 3)
