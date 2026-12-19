@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,9 @@ const history = JSON.parse(await readFile(join(root, 'skills', 'history.json'), 
 
 // SKILL.md as released in 0.1.3; CI checks out without tags, so it is a fixture and not git show
 const oldSkill = await readFile(join(root, 'tests', 'fixtures', 'skill-0.1.3.md'), 'utf8')
+
+// SKILL.md as released in 0.16.1, the last release before 0.17.0: its stock copies must stay `outdated`, not `modified`
+const skill0161 = await readFile(join(root, 'tests', 'fixtures', 'skill-0.16.1.md'), 'utf8')
 
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 
@@ -51,6 +54,59 @@ test('the release history knows the skill of this version', () => {
     history.some(entry => entry.version === version && entry.hash === skillHash(bundled)),
     'run pnpm skill-history after changing SKILL.md or the version'
   )
+})
+
+test('the history keeps the hash of every released skill', () => {
+  assert.ok(
+    history.some(entry => entry.version === '0.16.1' && entry.hash === skillHash(skill0161)),
+    'the released 0.16.1 skill is known'
+  )
+
+  let tags = []
+
+  try {
+    tags = execFileSync('git', ['tag', '-l', 'v*'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
+  } catch {
+    // Not a git checkout: the fixture above is the check
+  }
+
+  // CI checks out without tags; locally every tag that has a skill is compared
+  for (const tag of tags) {
+    let text
+
+    try {
+      text = execFileSync('git', ['show', `${tag}:skills/giftsofprometheus/SKILL.md`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    } catch {
+      continue
+    }
+
+    assert.ok(
+      history.some(entry => entry.version === tag.slice(1) && entry.hash === skillHash(text)),
+      `${tag}: run pnpm skill-history, it restores the hashes of the tags`
+    )
+  }
+})
+
+test('a stock skill of the previous release is outdated and updated without --force', async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'giftsofprometheus-update-')))
+  const project = join(home, 'project')
+  const personal = join(home, '.agents', 'skills', 'giftsofprometheus')
+
+  try {
+    await mkdir(personal, { recursive: true })
+    await mkdir(project, { recursive: true })
+    await writeFile(join(personal, 'SKILL.md'), skill0161)
+
+    assert.deepEqual(
+      JSON.parse((await cli(home, project, ['doctor'])).stdout).skills.map(s => [s.path, s.status]),
+      [['~/.agents/skills/giftsofprometheus', 'outdated']]
+    )
+    const update = JSON.parse((await cli(home, project, ['skill', 'update'])).stdout)
+    assert.deepEqual(update.updated, [{ path: '~/.agents/skills/giftsofprometheus', from: '0.16.1' }])
+    assert.equal(await readFile(join(personal, 'SKILL.md'), 'utf8'), bundled)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
 })
 
 test('skill hash ignores the description, merge keeps a custom one', () => {

@@ -865,7 +865,10 @@ program.name('giftsofprometheus').description('Gifts of Prometheus catalog and p
 program
   .command('login')
   .description('Authorize this CLI in a browser')
-  .option('--start', 'print the confirmation link and code, then exit; finish with login --wait')
+  .option(
+    '--start',
+    'print the confirmation link, the code and the next step, then exit: show the link and the code to the user, end the turn, then run login --wait'
+  )
   .option('--wait', 'wait for the confirmation of a login started with --start')
   .action(
     run(login, value => {
@@ -956,7 +959,7 @@ program
 
 program
   .command('ask')
-  .description('Find relevant passages in talk transcripts')
+  .description('Find relevant passages in talk transcripts; without any, a Next: line on stderr says not to repeat the search with new wordings')
   .argument('<query>', 'question or search formulation')
   .option(
     '--q <query>',
@@ -998,7 +1001,7 @@ const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
  * find nothing either. Agents repeated it dozens of times without this (GOP-203)
  */
 const emptyAskHint = () =>
-  `Next: no talk in the catalog has a passage on this. Do not repeat the search with new wordings of the same question. Tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
+  `Next: no transcript passage matches. Do not repeat the search with new wordings of the same question. For a name, a title or a conference use ${cmd()} talks search, as passages may miss them. Otherwise tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
 
 /** The service takes one to three texts of up to 200 characters; a plain message tells an agent what to drop */
 function askQueries(values: string[]) {

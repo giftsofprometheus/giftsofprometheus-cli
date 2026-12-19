@@ -49,6 +49,11 @@ const routes = {
     ],
   },
   'GET /api/knowledge/passages?q=underwater+basket+weaving': { recId, items: [] },
+  'POST /api/knowledge/onboarding/deck': { deck: [talk, { ...older, id: 8, slug: 'older' }] },
+  'POST /api/knowledge/onboarding/preview': {
+    preview: [{ ...talk, id: 9, slug: 'next-talk', url: 'https://giftsofprometheus.com/talks/next-talk', reason: 'r' }],
+    next: null,
+  },
 }
 
 async function harness() {
@@ -144,15 +149,38 @@ test('an empty ask says not to repeat the search with new wordings and offers th
     assert.deepEqual(JSON.parse(empty.stdout).items, [])
     assert.equal(
       empty.stderr,
-      "Next: no talk in the catalog has a passage on this. Do not repeat the search with new wordings of the same question. Tell the user the catalog has no talk on it, and offer to send the topic to the editor (giftsofprometheus suggest -- '<the request in the user words>'); send only the text the user agreed to.\n"
+      "Next: no transcript passage matches. Do not repeat the search with new wordings of the same question. For a name, a title or a conference use giftsofprometheus talks search, as passages may miss them. Otherwise tell the user the catalog has no talk on it, and offer to send the topic to the editor (giftsofprometheus suggest -- '<the request in the user words>'); send only the text the user agreed to.\n"
     )
 
     const text = await h.cli(['ask', 'underwater basket weaving'])
     assert.equal(text.stdout, 'No passages found.\n')
-    assert.match(text.stderr, /^Next: no talk in the catalog has a passage on this\. Do not repeat/)
+    assert.match(text.stderr, /^Next: no transcript passage matches\. Do not repeat/)
 
     const found = await h.cli(['--json', 'ask', 'agents'])
     assert.equal(found.stderr, '', 'a result with passages has no hint')
+  } finally {
+    await h.close()
+  }
+})
+
+test('onboarding cards keep the talk url in JSON and print it, and build the page without it', async () => {
+  const h = await harness()
+
+  try {
+    const deck = await h.cli(['--json', 'onboarding', 'deck', '--interest', 'agents=interested'])
+    assert.equal(deck.code, 0, deck.stderr)
+    const cards = JSON.parse(deck.stdout).deck
+    assert.equal(cards[0].url, talk.url)
+    assert.equal('url' in cards[1], false, 'an older service sends no url')
+
+    const text = await h.cli(['onboarding', 'deck', '--interest', 'agents=interested'])
+    assert.match(text.stdout, /https:\/\/giftsofprometheus\.com\/talks\/agents-building-agents\n/)
+    assert.match(text.stdout, new RegExp(`${h.base}/talks/older\\n`))
+
+    const react = await h.cli(['--json', 'onboarding', 'react', '1=like'])
+    assert.equal(react.code, 0, react.stderr)
+    assert.equal(JSON.parse(react.stdout).preview[0].url, 'https://giftsofprometheus.com/talks/next-talk')
+    assert.match((await h.cli(['onboarding', 'react', '2=dislike'])).stdout, /https:\/\/giftsofprometheus\.com\/talks\/next-talk\n/)
   } finally {
     await h.close()
   }
