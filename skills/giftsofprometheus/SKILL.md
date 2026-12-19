@@ -148,13 +148,13 @@ When the user asks to publish or share your answer as a page (for example "оп�
 4. Publish only after the user says so: `giftsofprometheus share publish <id>`.
    - By default anyone with the link can open the page and search engines do not index it.
    - `--password '<password>'`: the page needs a password the user chose (at least 8 characters); never make one up.
-   - `--visibility public --confirm-public` lets search engines index it: use it only when the user asked for a public page and confirmed after you said that anyone can find it.
+   - `--visibility public --confirm` lets search engines index it: use it only when the user asked for a public page and confirmed after you said that anyone can find it. Without `--confirm` it fails with exit code 3 (code `public_consent_required`): ask the user. `--confirm-public` is the older name of `--confirm`.
    - A draft is published once: code `already_published` means it is already online, and its access changes with `share visibility`.
 5. Give the user the `url`. Pages are listed in `share list` and on https://giftsofprometheus.com/account/publications, where the user can change access or delete them.
 
 Code `shared_answer_secrets` means the answer holds a key or a token: the draft was not saved. Remove the values at the lines in `findings` (line 0 is the title or the question) and run `share create` again. Code `rate_limited` on `share create` (20 drafts a day) or `share update` (100 a day): do not retry, tell the user. For other codes follow `nextStep` (see Errors). `shared_answer_changed` means the page changed while you were editing it: run `share get <id>` and repeat the change once. A draft that is not published is deleted after 30 days.
 
-Change or remove a page only when the user asks: `share get <id>` shows the stored question and Markdown, `share update <id> --file <path>` replaces the content (`--title` and `--question` replace only those) (the address stays, no history is kept), `share visibility <id> unlisted|password|public` changes access of a published page (`password` needs `--password`, a new one closes the page for everyone who opened it before; `public` needs `--confirm-public` after the user confirmed), `share delete <id>` removes it. A new file for `share update` follows step 1, visuals included.
+Change or remove a page only when the user asks: `share get <id>` shows the stored question and Markdown, `share update <id> --file <path>` replaces the content (`--title` and `--question` replace only those) (the address stays, no history is kept), `share visibility <id> unlisted|password|public` changes access of a published page (`password` needs `--password`, a new one closes the page for everyone who opened it before; `public` needs `--confirm` after the user confirmed), `share delete <id> --confirm` removes it after the user agreed; without `--confirm` nothing is deleted and it exits with code 3 (code `confirmation_required`). `share create` and `share update` take `--file -` to read the answer from stdin, and `--dry-run` to check the input and see what would be sent without sending it. A new file for `share update` follows step 1, visuals included.
 
 ## Onboarding
 
@@ -262,7 +262,7 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `favorites add <slug-or-id> [--rec-id <recId>]`: Save a talk to favorites. Requires sign-in.
 - `favorites remove <slug-or-id>`: Remove a talk from favorites. Requires sign-in.
 - `profile get`: Show interests, topics inferred from reading and the current task. Requires sign-in.
-- `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>]`: Change interests or the current task; fields you do not pass keep their values. Requires sign-in.
+- `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]`: Change interests or the current task; fields you do not pass keep their values. Requires sign-in.
 - `onboarding topics`: List topics to match interests against; no account needed.
 - `onboarding deck [--interest <topic=level>…] [--query-text <text>]`: Start a new draft from topic choices and get up to 8 numbered talks to judge; no account needed.
 - `onboarding react <answers...>`: Judge deck cards by number and get the recommendations they lead to; no account needed.
@@ -277,13 +277,13 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `suggest <text...> [--link <url>…] [--query <query>]`: Send the catalog editor what the user misses: a task, topic or question without talks, and links to talks worth adding. The editor reads every request; at most 5 a day. Requires sign-in.
 - `feedback <text...> [--command <command>]`: Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Anonymous: sends no session and nothing of the user; a JSON error of the CLI carries a ready feedback command.
 - `feed`: Get personalized recommendations. Requires sign-in.
-- `share create --title <title> --question <question> --file <path>`: Upload an answer as a private draft; prints the preview link that only the signed-in user can open. Requires sign-in.
-- `share publish <id> [--visibility <mode>] [--password <password>] [--confirm-public]`: Publish a draft: by default anyone with the link can open it, not search engines. Requires sign-in.
+- `share create --title <title> --question <question> --file <path> [--dry-run]`: Upload an answer as a private draft; prints the preview link that only the signed-in user can open. Requires sign-in.
+- `share publish <id> [--visibility <mode>] [--password <password>] [--confirm] [--confirm-public]`: Publish a draft: by default anyone with the link can open it, not search engines. Requires sign-in.
 - `share list`: The user's drafts and published pages. Requires sign-in.
 - `share get <id>`: One page with its Markdown, for an update. Requires sign-in.
-- `share update <id> [--title <title>] [--question <question>] [--file <path>]`: Replace the content of a page; the address stays, no history is kept. Requires sign-in.
-- `share visibility <id> <mode> [--password <password>] [--confirm-public]`: Change who can open a page: unlisted, password or public. Requires sign-in.
-- `share delete <id>`: Delete a page: its address then answers that the author removed it. Requires sign-in.
+- `share update <id> [--title <title>] [--question <question>] [--file <path>] [--dry-run]`: Replace the content of a page; the address stays, no history is kept. Requires sign-in.
+- `share visibility <id> <mode> [--password <password>] [--confirm] [--confirm-public]`: Change who can open a page: unlisted, password or public. Requires sign-in.
+- `share delete <id> [--confirm]`: Delete a page: its address then answers that the author removed it. Needs --confirm: without it nothing is deleted (exit 3). Requires sign-in.
 - `request <path>`: Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile. Sign-in depends on the path.
 - `skill [--path]`: Print the agent skill that matches this CLI version.
 - `skill update [--force]`: Replace installed copies of the skill that are older than this CLI; a custom description is kept.
