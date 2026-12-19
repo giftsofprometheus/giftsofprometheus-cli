@@ -435,6 +435,19 @@ const awaitPerson = () => (resultExit = EXIT.person)
 let failed = false
 
 /** The error as one document: on stderr in JSON mode, so stdout holds only data; as lines for a person in text mode */
+// The command that runs, for the `feedback` of its errors; unknown when commander refused the call before it
+let currentCommand: string | undefined
+
+/**
+ * A ready command an agent runs to tell the project where the CLI let it down (GOP-207): every JSON error carries it, as
+ * hog does. The agent fills in what went wrong; the skill says when to send it. Not on errors of `feedback` itself.
+ */
+function feedbackCommand(): string | undefined {
+  if (currentCommand === 'feedback') return undefined
+
+  return `${cmd()} feedback${currentCommand ? ` --command ${shellQuote(currentCommand)}` : ''} -- '<what went wrong and what you expected>'`
+}
+
 function printError(error: {
   message: string
   status: number
@@ -443,12 +456,22 @@ function printError(error: {
   findings?: Array<{ kind: string; excerpt: string; line: number }>
 }) {
   const { message, status, code, nextStep, findings } = error
+  const feedback = feedbackCommand()
 
   failed = true
 
   if (jsonMode())
     console.error(
-      JSON.stringify({ error: { message, status, ...(code ? { code } : {}), ...(nextStep ? { nextStep } : {}), ...(findings ? { findings } : {}) } })
+      JSON.stringify({
+        error: {
+          message,
+          status,
+          ...(code ? { code } : {}),
+          ...(nextStep ? { nextStep } : {}),
+          ...(findings ? { findings } : {}),
+          ...(feedback ? { feedback } : {}),
+        },
+      })
     )
   else {
     console.error(printable(message))
@@ -2210,6 +2233,46 @@ program
     )
   )
 
+// ── feedback: what an agent tells the project about the CLI (giftsofprometheus GOP-207, ADR-0008) ──
+
+const FEEDBACK_TEXT_MAX = 2000
+
+const FEEDBACK_COMMAND_MAX = 200
+
+program
+  .command('feedback')
+  .description(
+    'Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Works without sign-in; every JSON error carries a ready feedback command'
+  )
+  .argument('<text...>', 'what went wrong and what was expected, 3-2000 characters; - reads it from stdin')
+  .option('--command <command>', 'the command that failed, e.g. "talks search"')
+  .action(
+    run(
+      async (words: string[], o: { command?: string }) => {
+        const given = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ')
+
+        const input = z
+          .object({ text: z.string().trim().min(3).max(FEEDBACK_TEXT_MAX), command: z.string().trim().min(1).max(FEEDBACK_COMMAND_MAX).optional() })
+          .safeParse({ text: given, command: o.command })
+
+        if (!input.success)
+          throw new UsageError(`Use: feedback [--command <command>] -- '<3-${FEEDBACK_TEXT_MAX} characters>' (or - to read the text from stdin)`)
+
+        const agent = detectedAgent()
+
+        // A sign-in is not needed: the session goes along when there is one. Never repeated, so the project gets it once
+        return request(
+          '/api/knowledge/feedback',
+          'POST',
+          { text: input.data.text, ...(input.data.command ? { command: input.data.command } : {}), version, ...(agent ? { agent } : {}) },
+          true,
+          { retry: false }
+        )
+      },
+      () => 'Thank you: the feedback reached the project.'
+    )
+  )
+
 program
   .command('feed')
   .description('Get personalized recommendations')
@@ -2572,6 +2635,7 @@ for (const command of runnable(program)) {
 let skipNotice = false
 
 program.hook('preAction', (_, action) => {
+  currentCommand = commandPath(action)
   resolvedOutput = resolveOutput(outputFlag(), process.env, Boolean(process.stdout.isTTY))
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
@@ -2589,7 +2653,7 @@ program
     if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') return
     const commander = thrownCode.startsWith('commander.')
     const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
-    const message = printable(String(e.message)).replace(/^error: /, '')
+    const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
 
     // A person already read commander's own message with the usage line
     if (jsonMode() || !commander) printError({ message, status: 1, ...(usage ? { code: USAGE_CODE } : {}) })

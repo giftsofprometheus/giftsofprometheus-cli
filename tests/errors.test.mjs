@@ -76,7 +76,11 @@ test('gives up after two repeats with a clear message', async () => {
     assert.equal(result.code, 1)
     assert.equal(result.stdout, '', 'stdout holds only data')
     assert.deepEqual(JSON.parse(result.stderr), {
-      error: { message: 'The service is temporarily unavailable (HTTP 503). Try again in a minute.', status: 503 },
+      error: {
+        message: 'The service is temporarily unavailable (HTTP 503). Try again in a minute.',
+        status: 503,
+        feedback: "giftsofprometheus feedback --command 'talks list' -- '<what went wrong and what you expected>'",
+      },
     })
     assert.equal(server.requests.length, 3)
   } finally {
@@ -103,6 +107,7 @@ test('does not repeat a service error and passes its code and next step on', asy
         status: 503,
         code: 'passages_unavailable',
         nextStep: 'Используйте giftsofprometheus talks search',
+        feedback: "giftsofprometheus feedback --command 'talks get' -- '<what went wrong and what you expected>'",
       },
     })
 
