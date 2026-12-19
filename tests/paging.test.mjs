@@ -18,6 +18,8 @@ test('lists give the next page in JSON, null on the last, and the command for it
     response.setHeader('Content-Type', 'application/json')
 
     if (url.pathname === '/api/account/shared-answers') response.end(JSON.stringify({ items: [] }))
+    // An empty list: the service says there are no pages at all
+    else if (url.searchParams.get('topic') === 'empty') response.end(JSON.stringify({ items: [], page: 1, totalPages: 0, total: 0 }))
     else response.end(JSON.stringify({ items: [talk], page, totalPages: 2, total: 2 }))
   })
 
@@ -55,6 +57,7 @@ test('lists give the next page in JSON, null on the last, and the command for it
     assert.equal(await next(['favorites', 'list', '--page', '2']), null)
     assert.equal(await next(['favorites', 'list']), 2)
     assert.equal(await next(['share', 'list']), null, 'the service gives every page of the user at once')
+    assert.equal(await next(['talks', 'list', '--topic', 'empty']), null, 'no next page of an empty list')
 
     assert.match((await cli(['--text', 'talks', 'list', '--topic', 'agents'])).stdout, /next: giftsofprometheus talks list --topic 'agents' --page 2/)
     assert.match((await cli(['--text', 'favorites', 'list'])).stdout, /next: giftsofprometheus favorites list --page 2 --limit '20'/)
