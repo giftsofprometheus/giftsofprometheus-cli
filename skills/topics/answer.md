@@ -31,7 +31,7 @@ These rules apply to every answer built on the catalog. Read them before your fi
 
 ## Speakers and companies
 
-- Name a person's company only from the speaker data of the talk, never guess it.
+- Name a person's company only from the speaker data of the talk, never guess it, and write it as the data gives it, without a parent company or a former name added. A company named only in the summary is not the speaker's company.
 <!-- cli -->
 - That data is `organization` and `jobTitle` of each speaker (`null` when unknown).
 <!-- /cli -->
