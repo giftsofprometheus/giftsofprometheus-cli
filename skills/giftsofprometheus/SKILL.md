@@ -49,6 +49,7 @@ When a command needs an account (passage search, transcripts, favorites, profile
 2. Read: `talks content <slug> --rec-id <recId>` with `--outline`, then `--from`/`--to` for the stretch you need.
 3. Answer by the rules of topic `answer`. In brief:
    - state as coming from a talk only what you read in this conversation (passage or transcript text), with the link to that moment next to each claim;
+   - every talk you name is a link to its page (`url` as it is), also in a list from search results or summaries: a title or a slug alone gives the user no way to open it;
    - your own knowledge goes in a separate closing paragraph that starts with "Not from the talks:" in the user's language;
    - practice questions ("how do teams do X") are answered with how teams that run X in production do it, by company, with vendors marked, not with your own recipe.
 4. After the answer: a signed-in user's first answer in the conversation runs `skill personalize` once (topic `personalize`); then at most one offer of a next step (topic `profile`).
