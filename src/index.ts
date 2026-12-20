@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { z } from 'zod'
-import { Command, InvalidArgumentError, Option } from 'commander'
+import { Argument, Command, InvalidArgumentError, Option } from 'commander'
 import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
@@ -12,6 +12,7 @@ import { mergeSkill, newerVersion, personalDescription, skillDescription, skillH
 import * as text from './render.js'
 import { printable } from './render.js'
 import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
+import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
@@ -778,6 +779,9 @@ async function updateNotice() {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+/** The parser of a repeatable option: every value it is given, in order. `commands` names such options as repeatable */
+const collect = (value: string, previous: string[]) => [...previous, value]
+
 // Windows is skipped: a short program name is looked up in the current directory before PATH, so a checkout could plant cmd.exe,
 // and cmd.exe also interprets & | ^ in the URL. The printed link is enough there
 function openBrowser(url: URL) {
@@ -1069,16 +1073,23 @@ program
     )
   )
 
+const manifest = () => buildManifest(program, version, output(), option => Object.is(option.parseArg, collect))
+
+program
+  .command('commands')
+  .description('Every command of this CLI version: arguments, options, whether sign-in is needed, examples, exit codes and the output mode')
+  .action(
+    run(
+      async () => manifest(),
+      () => manifestText(manifest(), detectedLauncher)
+    )
+  )
+
 program
   .command('ask')
   .description('Find relevant passages in talk transcripts; without any, a Next: line on stderr says not to repeat the search with new wordings')
   .argument('<query>', 'question or search formulation')
-  .option(
-    '--q <query>',
-    'another formulation; the query and --q together are at most three, so at most two --q',
-    (value: string, previous: string[]) => [...previous, value],
-    []
-  )
+  .option('--q <query>', 'another formulation; the query and --q together are at most three, so at most two --q', collect, [])
   .option('--limit <n>', 'maximum number of talks (1-20)')
   .option('--per-talk <n>', 'maximum passages per talk (1-3)')
   .action(
@@ -1297,7 +1308,7 @@ talks
 
 talks
   .command('content')
-  .description('Read the transcript with chapters and timestamps; requires login')
+  .description('Read the transcript with chapters and timestamps')
   .argument('<slug-or-id>')
   .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)', recIdArg)
   .option('--from <time>', 'keep transcript segments that start at or after this time: seconds, m:ss or h:mm:ss')
@@ -1375,7 +1386,7 @@ talks
   .command('react')
   .description('Record what the user said about a talk: like, dislike, not-interested or clear')
   .argument('<slug-or-id>')
-  .argument('<reaction>', Object.keys(reactionTypes).join(' | '))
+  .addArgument(new Argument('<reaction>', 'what the user said about the talk').choices(Object.keys(reactionTypes)))
   .option('--rec-id <recId>', 'recId of the list the talk came from', recIdArg)
   .action(
     run(
@@ -1444,8 +1455,6 @@ const levels = z.enum(['high', 'interested', 'not_interested'])
 
 // The service omits the slug of a deleted topic; such interests are dropped on update
 const currentProfile = z.object({ interests: z.array(z.object({ topic: z.string().optional(), level: levels })), queryText: z.string() })
-
-const collect = (value: string, previous: string[]) => [...previous, value]
 
 type ProfileOptions = { interest: string[]; removeInterest: string[]; queryText?: string }
 
@@ -1711,13 +1720,13 @@ inbox
   .description(
     'Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email: mailings set, Telegram: telegram connect)'
   )
-  .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
+  .addOption(new Option('--mailing <name>', 'updates (project news), digest (weekly letter) or all').choices(['updates', 'digest', 'all']).default('all'))
   .action(run(switchInbox(true), view(text.subscriptionSchema, text.subscription)))
 
 inbox
   .command('unsubscribe')
   .description('Turn the agent inbox off')
-  .option('--mailing <name>', 'updates (project news), digest (weekly letter) or all', 'all')
+  .addOption(new Option('--mailing <name>', 'updates (project news), digest (weekly letter) or all').choices(['updates', 'digest', 'all']).default('all'))
   .action(run(switchInbox(false), view(text.subscriptionSchema, text.subscription)))
 
 // ── mailings: the project's mailings by channel (giftsofprometheus GOP-198) ──
@@ -1730,9 +1739,9 @@ const mailingsCommand = program
 mailingsCommand
   .command('set')
   .description('Turn a mailing on or off by email or in the agent inbox (Telegram: telegram connect)')
-  .argument('<mailing>', 'digest (weekly letter), updates (project news) or all')
-  .argument('<state>', 'on or off')
-  .option('--channel <channel>', 'email or agent', 'email')
+  .addArgument(new Argument('<mailing>', 'digest (weekly letter), updates (project news) or all').choices(['digest', 'updates', 'all']))
+  .addArgument(new Argument('<state>', 'on or off').choices(['on', 'off']))
+  .addOption(new Option('--channel <channel>', 'email or agent').choices(['email', 'agent']).default('email'))
   .action(
     run(
       async (mailing: string, state: string, o: { channel: string }) => {
@@ -1986,7 +1995,7 @@ share
   .command('publish')
   .description('Publish a draft: by default anyone with the link can open it, not search engines')
   .argument('<id>')
-  .option('--visibility <mode>', 'unlisted (default), password or public')
+  .addOption(new Option('--visibility <mode>', 'unlisted (default), password or public').choices(['unlisted', 'password', 'public']))
   .option('--password <password>', 'at least 8 characters, chosen by the user; implies --visibility password')
   .option('--confirm-public', 'for --visibility public: the user agreed that search engines index the page')
   .action(run((id: string, options: AccessOptions) => request(`${SHARES}/${shareId(id)}/publish`, 'POST', accessBody(options)), shareView))
@@ -2033,7 +2042,7 @@ share
   .command('visibility')
   .description('Change who can open a page: unlisted, password or public')
   .argument('<id>')
-  .argument('<mode>', 'unlisted, password or public')
+  .addArgument(new Argument('<mode>', 'unlisted, password or public').choices(['unlisted', 'password', 'public']))
   .option('--password <password>', 'a new password: at least 8 characters, chosen by the user')
   .option('--confirm-public', 'for public: the user agreed that search engines index the page')
   .action(
@@ -2230,11 +2239,27 @@ async function personalizeLocked(path: string, answer: Reading | undefined) {
 skill
   .command('personalize')
   .description(
-    "Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed; requires login"
+    "Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed"
   )
   .requiredOption('--file <path>', 'SKILL.md of the loaded skill, or its folder')
-  .option('--reading <answer>', 'agree or decline: whether topics from their reading go into the tail; remembered on this machine')
+  .addOption(
+    new Option('--reading <answer>', 'agree or decline: whether topics from their reading go into the tail; remembered on this machine').choices([
+      'agree',
+      'decline',
+    ])
+  )
   .action(run(personalizeSkill, view(text.personalizeSchema, text.personalize)))
+
+// Examples under --help of every command, from the same table as the manifest
+for (const command of runnable(program)) {
+  const meta = COMMAND_META.get(commandPath(command))
+  const examples = meta?.examples ?? []
+  const account = meta ? HELP_ACCOUNT.get(meta.signIn) : undefined
+
+  if (account) command.addHelpText('after', `\n${account}`)
+
+  if (examples.length) command.addHelpText('after', `\nExamples:\n${examples.map(example => `  $ giftsofprometheus ${example}`).join('\n')}`)
+}
 
 // The daily check runs after the command, so it never delays or breaks its output; doctor and skill report the same state themselves
 let skipNotice = false
