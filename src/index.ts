@@ -1393,6 +1393,23 @@ const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
 
 const talks = program.command('talks').description('Browse talks')
 
+const pageShape = z.object({ page: z.number().int().min(1), totalPages: z.number().int().min(0) })
+
+const listShape = z.record(z.string(), z.unknown())
+
+/**
+ * One page per call (GOP-210): the JSON names the next page, null on the last, from the page and the number of pages the
+ * service gave. A list the service does not page (or an answer without them) has no next page.
+ */
+function withNextPage(result: unknown) {
+  const list = listShape.safeParse(result)
+
+  if (!list.success) return result
+  const paged = pageShape.safeParse(result)
+
+  return { ...list.data, nextPage: paged.success && paged.data.page < paged.data.totalPages ? paged.data.page + 1 : null }
+}
+
 type CatalogFilters = { page: string; topic?: string; event?: string; organizer?: string }
 
 /** Topic, conference and organizer slugs of a listing, as the service and the next-page hint take them */
@@ -1416,8 +1433,15 @@ withFilters(
     .option('--page <page>', 'page number', positiveArg, '1')
 ).action(
   run(
-    (options: CatalogFilters) =>
-      request(`/api/knowledge/talks?${[`page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`, 'GET', undefined, false),
+    async (options: CatalogFilters) =>
+      withNextPage(
+        await request(
+          `/api/knowledge/talks?${[`page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`,
+          'GET',
+          undefined,
+          false
+        )
+      ),
     view(text.pageSchema, (value, options: CatalogFilters) =>
       text.talkPage(context, value, page => ['talks list', filterFlags(options), `--page ${page}`].filter(Boolean).join(' '), 'No talks on this page.')
     )
@@ -1450,7 +1474,7 @@ withFilters(
         if (advice) hint(advice, null)
       }
 
-      return result
+      return withNextPage(result)
     },
     view(text.pageSchema, (value, query: string, options: CatalogFilters) =>
       text.talkPage(
@@ -1647,7 +1671,8 @@ favorites
   .option('--limit <limit>', 'page size, max 50', positiveArg, '20')
   .action(
     run(
-      (o: { page: string; limit: string }) => request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`),
+      async (o: { page: string; limit: string }) =>
+        withNextPage(await request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`)),
       view(text.pageSchema, (value, o: { page: string; limit: string }) =>
         text.talkPage(
           context,
@@ -2404,7 +2429,8 @@ share
   .description("The user's drafts and published pages")
   .action(
     run(
-      () => request(SHARES),
+      // The service returns every page of the user at once: there is never a next one
+      async () => withNextPage(await request(SHARES)),
       view(text.shareListSchema, value => text.shareList(value, `No pages yet. Upload an answer with: ${cmd()} share create`))
     )
   )
