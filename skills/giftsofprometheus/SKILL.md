@@ -41,7 +41,7 @@ Then run `giftsofprometheus doctor`:
 
 ## Sign in
 
-When a command needs an account (passage search, transcripts, favorites, profile, feed, inbox) or fails with status 401, sign in from the chat: if the user asked for this action, right away; if you chose the command yourself, offer it in one line first. Run `giftsofprometheus login --start`, give the user the link and the code in one message and end your turn; when they reply, run `login --wait`. A user who is not signed in and asks about talks gets an answer from `talks search` and `talks get` first. Details: topic `sign-in`. Never print, copy or ask for the session.
+When a command needs an account (passage search, transcripts, favorites, profile, feed, inbox) or fails with status 401, sign in from the chat: if the user asked for this action, right away; if you chose the command yourself, offer it in one line first. Run `giftsofprometheus login --start`, give the user the link and the code in one message and end your turn; when they reply, run `login --wait`. If they declined or the code expired, say which of the two in your answer, continue without the account and do not start another login unless they ask. A user who is not signed in and asks about talks gets an answer from `talks search` and `talks get` first. Details: topic `sign-in`. Never print, copy or ask for the session.
 
 ## The core loop
 
