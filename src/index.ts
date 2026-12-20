@@ -642,6 +642,17 @@ function agentView(value: unknown): unknown {
     view.delete('contentUrl')
   }
 
+  // A chapter, a paragraph or a passage gives its times as `--from`/`--to` take them, next to `startMs`/`endMs` in
+  // milliseconds: agents passed the milliseconds as seconds and read past the end of the talk
+  if (z.string().safeParse(view.get('title') ?? view.get('text')).success) {
+    const start = z.number().safeParse(view.get('startMs'))
+    const end = z.number().safeParse(view.get('endMs'))
+
+    if (start.success) view.set('from', clock(Math.floor(start.data / 1000)))
+
+    if (end.success) view.set('to', clock(Math.ceil(end.data / 1000)))
+  }
+
   const talk = listShape.safeParse(view.get('talk'))
 
   if (Array.isArray(view.get('passages')) && talk.success) view.set('talk', { ...talk.data, description: undefined })
@@ -1805,6 +1816,13 @@ function askQueries(values: string[]) {
   return queries
 }
 
+/** Seconds as `--from`/`--to` take them: `1:30` or `1:02:03` */
+function clock(total: number) {
+  const [hours, minutes, rest] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), String(total % 60).padStart(2, '0')]
+
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`
+}
+
 /** Seconds as `90`, `1:30` or `1:02:03` */
 function seconds(value: string) {
   if (!/^\d+(:\d{1,2}){0,2}$/.test(value)) throw new UsageError(`Invalid time "${value}": use seconds (90), m:ss (1:30) or h:mm:ss (1:02:03)`)
@@ -2024,7 +2042,7 @@ talks
   .description('Read the transcript with chapters and timestamps')
   .argument('<slug-or-id>')
   .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)', recIdArg)
-  .option('--from <time>', 'keep the transcript text that starts at or after this time: seconds, m:ss or h:mm:ss')
+  .option('--from <time>', 'keep the transcript text that starts at or after this time: seconds, m:ss or h:mm:ss, as "from" of a chapter gives it')
   .option('--to <time>', 'keep the transcript text that starts before this time')
   .option('--outline', 'speakers, chapters and the talk page without the transcript; not counted as reading the talk')
   .action(

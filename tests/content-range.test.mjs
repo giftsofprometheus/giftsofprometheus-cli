@@ -66,7 +66,10 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
       // In JSON mode an error goes to stderr as one document, and stdout stays empty
       child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
+      // The --from/--to forms of the times (tests/agent-view.test.mjs) are left out: these compare with the service's answer
+      child.on('close', code =>
+        resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1), (key, value) => (key === 'from' || key === 'to' ? undefined : value)) })
+      )
     })
 
   try {
