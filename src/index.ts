@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { z } from 'zod'
 import { Argument, Command, InvalidArgumentError, Option } from 'commander'
-import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -14,6 +14,7 @@ import { printable } from './render.js'
 import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
 import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { living, pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
+import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
@@ -2672,6 +2673,69 @@ skill
     run(
       (options: { force?: boolean }) => updateSkills(Boolean(options.force)),
       view(text.skillUpdateSchema, value => text.skillUpdate(context, value))
+    )
+  )
+
+const topicsFolder = join(packageRoot, 'skills', 'topics')
+
+/** The topics of the skill this CLI ships, by name */
+async function skillTopics(): Promise<Topic[]> {
+  const files = (await readdir(topicsFolder)).filter(file => file.endsWith('.md')).sort()
+
+  return Promise.all(files.map(async file => parseTopic(file, await readFile(join(topicsFolder, file), 'utf8'))))
+}
+
+const cliTopics = async () => (await skillTopics()).filter(topic => topic.surfaces.includes('cli'))
+
+async function readTopic(name: string, lines?: string) {
+  const topics = await cliTopics()
+  const topic = topics.find(item => item.name === name.trim().toLowerCase())
+
+  if (!topic) throw new UsageError(`Unknown topic "${name}". Topics: ${topics.map(item => item.name).join(', ')}`, `${cmd()} skill topics`)
+  const range = lines === undefined ? null : parseLines(lines)
+
+  if (lines !== undefined && !range) throw new UsageError('--lines takes <from>:<to>, for example 10:40, 10: or :40')
+  const text = renderTopic(topic, 'cli')
+  const part = sliceLines(text, range)
+
+  if (!part) throw new UsageError(`The topic ${topic.name} has ${text.split('\n').length} lines`)
+
+  return { name: topic.name, summary: topic.summary, lines: { from: part.from, to: part.to, total: part.total }, text: part.text }
+}
+
+skill
+  .command('topics')
+  .alias('list')
+  .description('List the topics of the skill: the details of each kind of task, read one with skill read')
+  .action(
+    run(
+      async () => ({ topics: (await cliTopics()).map(topic => ({ name: topic.name, summary: topic.summary })) }),
+      view(text.skillTopicsSchema, value => text.skillTopics(context, value))
+    )
+  )
+
+skill
+  .command('read')
+  .description('Read one topic of the skill, or the lines of it given by --lines')
+  .argument('<topic>', 'name of the topic, from skill topics')
+  .option('--lines <from:to>', 'only these lines, for example 10:40 (from skill search)')
+  .action(run((name: string, options: { lines?: string }) => readTopic(name, options.lines), view(text.skillTopicSchema, text.skillTopic)))
+
+skill
+  .command('search')
+  .description('Find the topics of the skill and their lines in which every word of the query starts a word; else the lines with the most of them')
+  .argument('<words...>')
+  .action(
+    run(
+      async (query: string[]) => {
+        const topics = (await cliTopics()).map(topic => ({ name: topic.name, summary: topic.summary, text: renderTopic(topic, 'cli') }))
+        const joined = query.join(' ').trim()
+
+        if (!topicQueryWords(joined).length) throw new UsageError('skill search needs a word of two or more letters', `${cmd()} skill topics`)
+
+        return { query: joined, ...searchTopics(topics, joined) }
+      },
+      view(text.skillSearchSchema, value => text.skillSearch(context, value))
     )
   )
 

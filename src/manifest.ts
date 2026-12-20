@@ -181,6 +181,13 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       readme: 'GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON',
     },
     skill: { signIn: 'none', examples: ['skill', 'skill --path'], readme: 'Skill для агента той же версии, что CLI' },
+    'skill topics': { signIn: 'none', examples: ['skill topics'], readme: 'Темы skill: подробности по каждому виду задач' },
+    'skill read': {
+      signIn: 'none',
+      examples: ['skill read answer', 'skill read share --lines 20:40'],
+      readme: 'Прочитать тему skill целиком или строки `--lines`',
+    },
+    'skill search': { signIn: 'none', examples: ["skill search 'public page'"], readme: 'Найти темы skill и строки со словами запроса' },
     'skill update': { signIn: 'none', examples: ['skill update', 'skill update --force'], readme: 'Обновить установленные копии skill до версии CLI' },
     'skill personalize': {
       signIn: 'required',

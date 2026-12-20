@@ -95,6 +95,8 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 
 `giftsofprometheus skill` печатает skill той же версии, что и установленный CLI, а `giftsofprometheus skill --path` — путь к его папке, чтобы сделать ссылку. Обе команды печатают Markdown и путь как есть, даже с `--json`.
 
+Skill короткий: в нём основной цикл работы и правила ответа вкратце. Подробности по каждому виду задач лежат в темах, и агент читает нужную тему, когда она понадобилась: `giftsofprometheus skill topics` перечисляет темы, `skill read <тема>` печатает одну (`--lines 10:40` — только эти строки), `skill search <слова>` находит темы и строки, где слова запроса начинают слова текста (если таких строк нет — строки с большинством слов). Темы входят в пакет CLI и всегда совпадают с его версией.
+
 Примеры запросов агенту:
 
 - «Найди доклады про оценку качества агентов и перескажи, как команды строят evals».
@@ -191,6 +193,9 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `request <path>` | GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON | зависит от пути |
 | `skill [--path]` | Skill для агента той же версии, что CLI |  |
 | `skill update [--force]` | Обновить установленные копии skill до версии CLI |  |
+| `skill topics` | Темы skill: подробности по каждому виду задач |  |
+| `skill read <topic> [--lines <from:to>]` | Прочитать тему skill целиком или строки `--lines` |  |
+| `skill search <words...>` | Найти темы skill и строки со словами запроса |  |
 | `skill personalize --file <path> [--reading <answer>]` | Добавить ваши темы в описание skill: интересы, а с вашего согласия и темы из вашей активности | ✓ |
 <!-- commands:end -->
 

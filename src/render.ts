@@ -470,6 +470,34 @@ export function preview(context: Context, value: z.infer<typeof previewSchema>) 
   return lines.join('\n')
 }
 
+export const skillTopicsSchema = z.object({ topics: z.array(z.object({ name: z.string(), summary: z.string() })) })
+
+export function skillTopics(context: Context, value: z.infer<typeof skillTopicsSchema>) {
+  const width = Math.max(0, ...value.topics.map(topic => topic.name.length))
+
+  return [...value.topics.map(topic => `${topic.name.padEnd(width)}  ${topic.summary}`), '', `Read one: ${context.launcher} skill read <topic>`].join('\n')
+}
+
+export const skillTopicSchema = z.object({ text: z.string() })
+
+export const skillTopic = (value: z.infer<typeof skillTopicSchema>) => value.text
+
+export const skillSearchSchema = z.object({
+  query: z.string(),
+  partial: z.boolean(),
+  topics: z.array(z.object({ name: z.string(), summary: z.string(), lines: z.array(z.object({ line: z.number(), text: z.string() })) })),
+})
+
+export function skillSearch(context: Context, value: z.infer<typeof skillSearchSchema>) {
+  if (!value.topics.length) return `No topic mentions "${printable(value.query)}". List them: ${context.launcher} skill topics`
+
+  const found = value.topics.map(topic => [`${topic.name}: ${topic.summary}`, ...topic.lines.map(line => `  ${line.line}: ${line.text}`)].join('\n'))
+
+  const head = value.partial ? `No line holds every word of "${printable(value.query)}"; the lines with the most of them:\n\n` : ''
+
+  return `${head}${found.join('\n\n')}\n\nRead one: ${context.launcher} skill read <topic> [--lines <from>:<to>]`
+}
+
 export const skillUpdateSchema = z.object({
   version: z.string(),
   updated: z.array(z.object({ path: z.string(), from: z.string().nullable() })),
