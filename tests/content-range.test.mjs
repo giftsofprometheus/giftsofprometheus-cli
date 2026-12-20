@@ -33,7 +33,8 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
     response.setHeader('Content-Type', 'application/json')
 
     if (request.url === '/api/knowledge/talks/panel') response.end(JSON.stringify({ id: 2, slug: 'panel' }))
-    else if (request.url === '/api/knowledge/talks/panel/content') response.end(JSON.stringify(content))
+    // A service before paragraphs ignores the request for them and sends the whole transcript, which the CLI then cuts
+    else if (request.url?.startsWith('/api/knowledge/talks/panel/content') && !request.url.includes('part=outline')) response.end(JSON.stringify(content))
     // The service answers an outline without the transcript (GOP-67); one before it ignores `part`
     else if (request.url === '/api/knowledge/talks/panel/content?part=outline')
       response.end(JSON.stringify(legacy ? content : { ...content, transcript: undefined, transcriptSegments: content.transcript.length }))
@@ -73,7 +74,9 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
 
     const whole = await cli(['talks', 'content', 'panel'])
-    assert.deepEqual(whole.data, content)
+    const { next, ...served } = whole.data
+    assert.deepEqual(served, content)
+    assert.match(next[0], /^similar talks/)
 
     const stretch = await cli(['talks', 'content', 'panel', '--from', '1:30', '--to', '150'])
     assert.equal(stretch.code, 0)
@@ -111,7 +114,11 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
     assert.equal(requests.at(-1), `/api/knowledge/talks/panel/content?recId=${recId}&part=outline`)
 
     // The ranges are reads: they take the whole transcript, without `part`
-    assert.ok(requests.filter(url => url.includes('/content')).every(url => url === '/api/knowledge/talks/panel/content' || url.endsWith('part=outline')))
+    assert.ok(
+      requests
+        .filter(url => url.includes('/content'))
+        .every(url => url.includes('/api/knowledge/talks/panel/content?paragraphs=1') || url.endsWith('part=outline'))
+    )
 
     const count = requests.length
 

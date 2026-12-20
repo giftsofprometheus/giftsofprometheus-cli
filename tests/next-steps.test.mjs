@@ -183,7 +183,7 @@ test('a repeated search and a run of fruitless ones say to stop searching, in a 
 
   try {
     const first = await h.cli(['--json', 'talks', 'search', 'agents'], keep)
-    assert.equal(first.stderr, '')
+    assert.match(first.stderr, /^Next: a talk's `description` is the site's summary/)
     assert.equal(JSON.parse(first.stdout).repeated, undefined)
 
     // Case and spaces do not make another query

@@ -164,13 +164,43 @@ test('login --start reuses a living code, --wait stops at its limit with exit 4 
     assert.equal(JSON.parse((await cli(['login', '--start'])).stdout).code, 'CODE-0002')
     const denied = await cli(['login', '--wait'])
     assert.equal(denied.code, 1)
-    assert.equal(JSON.parse(denied.stderr).error.code, 'login_denied')
+    // A declined or expired sign-in is an outcome on stdout with a sentence for the user, not an error of the CLI to report
+    const declined = JSON.parse(denied.stdout)
+    assert.deepEqual([declined.signedIn, declined.status, declined.code], [false, 'denied', 'login_denied'])
+    assert.equal(declined.message, 'The sign-in was declined in the browser.')
+    assert.equal(denied.stderr, '')
 
     answer = 'expired_token'
     await cli(['login', '--start'])
     const expired = await cli(['login', '--wait'])
-    assert.equal(JSON.parse(expired.stderr).error.code, 'login_expired')
+    assert.equal(expired.code, 1)
+    assert.deepEqual([JSON.parse(expired.stdout).status, JSON.parse(expired.stdout).code], ['expired', 'login_expired'])
+    assert.equal(JSON.parse(expired.stdout).message, 'The sign-in code expired before it was confirmed.')
     await assert.rejects(stat(join(config, 'giftsofprometheus', 'login.json')), 'an expired login is forgotten')
+
+    // A repeated --start after the user declined the code gives the same outcome, not an error, and forgets the code
+    answer = 'access_denied'
+    await cli(['login', '--start'])
+    const deniedStart = await cli(['login', '--start'])
+    assert.equal(deniedStart.code, 1)
+    assert.equal(deniedStart.stderr, '')
+    assert.deepEqual([JSON.parse(deniedStart.stdout).status, JSON.parse(deniedStart.stdout).message], ['denied', 'The sign-in was declined in the browser.'])
+    await assert.rejects(stat(join(config, 'giftsofprometheus', 'login.json')), 'a declined login is forgotten')
+
+    // After a code that expired, --start gives a new one and says the earlier one expired
+    answer = 'expired_token'
+    const shownBefore = JSON.parse((await cli(['login', '--start'])).stdout).code
+    const renewed = await cli(['login', '--start'])
+    assert.equal(renewed.code, 3)
+    const fresh = JSON.parse(renewed.stdout)
+    assert.equal(fresh.status, 'pending')
+    assert.equal(fresh.previous, 'expired')
+    assert.match(fresh.message, /previous sign-in code expired/)
+    assert.notEqual(fresh.code, shownBefore)
+
+    // The declared contract of exit 1 names both: an error on stderr, and the outcome of a sign-in that ended on stdout
+    const commands = JSON.parse((await cli(['commands'])).stdout)
+    assert.match(commands.exitCodes.find(row => row.code === 1).meaning, /error\.message.*stderr.*outcome on stdout/s)
   } finally {
     server.close()
   }

@@ -120,7 +120,8 @@ async function harness(program = executable) {
   const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-human-'))
 
   const server = createServer((request, response) => {
-    const body = routes[`${request.method} ${request.url}`]
+    // These routes are of a service before paragraphs, which ignores the request for them
+    const body = routes[`${request.method} ${request.url?.replace(/[?&]paragraphs=1$/, '')}`]
     response.statusCode = body ? 200 : 404
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify(body ?? { error: 'not found' }))
@@ -187,13 +188,14 @@ test('without --json commands print text for a person; with --json the same comm
       (await h.cli(['--json', 'talks', 'search', 'prompt cache warmup'])).stderr,
       /^Next: few talks have every word: answer only with those that match the request and say plainly that there are few, without neighbouring talks; if none match, drop a word that is not a topic, a technology or a name/
     )
-    assert.equal((await h.cli(['--json', 'talks', 'search', 'llms llm routing'])).stderr, '')
-    // One word that nothing has: a typo or another term; a strong result has no hint
+    // A strong result has no hint to search on; a guest learns what the found talks are without the account
+    assert.match((await h.cli(['--json', 'talks', 'search', 'llms llm routing'])).stderr, /^Next: a talk's `description` is the site's summary of it/)
+    // One word that nothing has: a typo or another term
     assert.match((await h.cli(['--json', 'talks', 'search', 'lenyy'])).stderr, /^Next: no talk has this word, and typos are not corrected/)
     // A name that matched is listed by its filter, not called a typo
     assert.match((await h.cli(['--json', 'talks', 'search', 'lenny'])).stderr, /^Next: no talk has every word, but the names above match/)
     assert.equal((await h.cli(['--json', 'talks', 'search', '--page', '2', 'lenyy podcast'])).stderr, '')
-    assert.equal((await h.cli(['--json', 'talks', 'search', '--', '-foo'])).stderr, '')
+    assert.match((await h.cli(['--json', 'talks', 'search', '--', '-foo'])).stderr, /^Next: a talk's `description` is the site's summary/)
 
     const login = await h.cli(['login'])
     assert.equal(login.code, 0, login.stderr)
@@ -332,7 +334,7 @@ test('hints name the launcher that ran the CLI for a person; --json keeps the pl
     )
     assert.equal(
       (await bunx.cli(['--json', 'talks', 'get', 'agents-building-agents'])).stderr,
-      'Next: the full transcript — giftsofprometheus talks content agents-building-agents (asks you to sign in in the browser first)\n'
+      "Next: the full transcript — giftsofprometheus talks content agents-building-agents (asks the user to sign in in the browser first). Until then `description` is all there is: the site's summary of the talk, not the speakers' words.\n"
     )
   } finally {
     await bunx.close()

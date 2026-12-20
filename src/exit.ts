@@ -54,7 +54,11 @@ export function exitFor(status: number, code: string | undefined): ExitCode {
 /** What each exit code means, for `commands`, the README and the skill */
 export const EXIT_TABLE: ReadonlyArray<{ code: ExitCode; meaning: string }> = [
   { code: EXIT.ok, meaning: 'done' },
-  { code: EXIT.error, meaning: 'failed; read error.message and error.code' },
+  {
+    code: EXIT.error,
+    meaning:
+      'failed; read error.message and error.code on stderr. A sign-in that ended (declined or expired) prints its outcome on stdout instead: signedIn false, status, message',
+  },
   { code: EXIT.usage, meaning: 'bad call: an unknown command, option or value, or a request the service refused as invalid; fix the call' },
   { code: EXIT.person, meaning: 'a person is needed (sign in, confirm, agree); give them the link or the question and end the turn' },
   { code: EXIT.pending, meaning: 'still waiting for a person; run the command in nextStep to keep waiting' },

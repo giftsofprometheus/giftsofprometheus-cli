@@ -163,7 +163,10 @@ test('ask and catalog search send the saved session and validate options before 
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
     const result = await cli(['ask', 'a', '--q', 'b', '--q', 'c', '--limit', '5', '--per-talk', '1'])
     assert.equal(result.code, 0)
-    assert.deepEqual(result.data, { recId: 'result', items: [] })
+    // The hint of an empty search is also in the JSON, for an agent that drops stderr
+    assert.deepEqual(Object.keys(result.data), ['next', 'recId', 'items'])
+    assert.deepEqual(result.data.items, [])
+    assert.match(result.data.next[0], /^no transcript passage matches/)
     assert.deepEqual(requests.at(-1), {
       path: '/api/knowledge/passages?q=a&q=b&q=c&limit=5&perTalk=1',
       method: 'GET',
