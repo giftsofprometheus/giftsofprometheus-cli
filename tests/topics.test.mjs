@@ -58,7 +58,7 @@ test('a CLI view names no MCP tool and an MCP view no CLI command', () => {
     // Nothing that exists only in the CLI: its feedback, the skill and its personal topics, the command reference
     assert.doesNotMatch(
       `${topic.summary}\n${mcp}`,
-      /feedback about|own feedback|skill offer|personaliz|this skill|this CLI|topic `(sign-in|personalize|commands|feedback)`/i,
+      /feedback about|own feedback|skill offer|personaliz|this skill|this CLI|topic `(sign-in|personalize|commands|feedback|setup|errors)`/i,
       `${topic.name} for MCP`
     )
   }
@@ -82,10 +82,12 @@ test('the answer rules reach both surfaces', () => {
   }
 
   assert.match(renderTopic(answer, 'mcp'), /"Cite:" line/)
-  // What MCP returns: a card ends with "Talk page:", passages and paragraphs carry "Cite:", Speakers is "Name — Job title, Company"
-  assert.match(renderTopic(answer, 'mcp'), /A talk card has no "Cite:" line: it ends with "Talk page:"/)
+  // What MCP returns: a card carries "Talk page:", passages and paragraphs carry "Cite:", Speakers is "Name — Job title, Company"
+  assert.match(renderTopic(answer, 'mcp'), /A talk card has no "Cite:" line: it carries "Talk page:"/)
   assert.match(renderTopic(answer, 'mcp'), /`Name — Job title, Company`/)
-  assert.match(renderTopic(answer, 'cli'), /passage `url` from `ask`/)
+  // The CLI and the service give ready links: the skill names them and builds none
+  assert.match(renderTopic(answer, 'cli'), /the `url` of the passage \(`ask`\) or of the transcript paragraph \(`talks content`\)/)
+  assert.doesNotMatch(renderTopic(answer, 'cli'), /startMs \/ 1000|`&t=/)
 })
 
 test('the texts carry no development context', async () => {

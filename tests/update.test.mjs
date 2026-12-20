@@ -113,7 +113,7 @@ test('a stock skill of the previous release is outdated and updated without --fo
 test('skill hash ignores the description, merge keeps a custom one', () => {
   const custom = bundled.replace(/^description:.*$/m, 'description: My own words. Also: RAG evals, MCP security')
   assert.equal(skillHash(custom), skillHash(bundled))
-  assert.notEqual(skillHash(bundled.replace('## Setup', '## Setup more')), skillHash(bundled))
+  assert.notEqual(skillHash(bundled.replace('## Sign in', '## Sign in more')), skillHash(bundled))
 
   const stock = history.map(entry => entry.description)
   const old = oldSkill
@@ -141,7 +141,7 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
     await mkdir(join(home, '.claude', 'skills'), { recursive: true })
     await symlink(personal, join(home, '.claude', 'skills', 'giftsofprometheus'))
     await mkdir(edited, { recursive: true })
-    await writeFile(join(edited, 'SKILL.md'), bundled.replace('## Setup', '## My notes\n\n## Setup'))
+    await writeFile(join(edited, 'SKILL.md'), bundled.replace('## Sign in', '## My notes\n\n## Sign in'))
     await mkdir(join(project, '.codex', 'skills'), { recursive: true })
     await symlink(join(root, 'skills', 'giftsofprometheus'), join(project, '.codex', 'skills', 'giftsofprometheus'))
 
