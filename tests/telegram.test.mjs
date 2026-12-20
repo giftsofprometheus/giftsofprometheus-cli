@@ -80,7 +80,7 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
       { ...shown, nextStep: undefined },
       { status: 'pending', url: link.url, code: null, expiresAt: link.expiresAt, nextStep: undefined, linked: null, link }
     )
-    assert.match(shown.nextStep, /open it in Telegram and press Start.*End your turn; when they reply, run `giftsofprometheus --json telegram status --wait`/)
+    assert.match(shown.nextStep, /open it in Telegram and press Start.*End your turn; when they reply, run `giftsofprometheus telegram status --wait`/)
 
     // A repeat gives the same link and makes no new one, which would replace the link the user has
     const again = await cli(['telegram', 'connect'])
@@ -99,7 +99,7 @@ test('telegram connect gives a link, and --wait polls until the user pressed Sta
     const still = JSON.parse(limited.output)
     assert.equal(still.status, 'pending')
     assert.equal(still.url, link.url)
-    assert.match(still.nextStep, /Run `giftsofprometheus --json telegram status --wait` again/)
+    assert.match(still.nextStep, /Run `giftsofprometheus telegram status --wait` again/)
     assert.equal((await cli(['--no-fail', 'telegram', 'connect', '--wait', '--timeout', '1'])).code, 0, '--no-fail turns 4 into 0')
 
     // A person reads the same wait as text, with its next step

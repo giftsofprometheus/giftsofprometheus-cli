@@ -58,7 +58,7 @@ The first page of talk search also lists organizers (a podcast, a channel, a con
 
 <!-- cli -->
 - Lists come one page per call: `talks list`, `talks search`, `favorites list` and `share list` return `nextPage`, the page to pass as `--page` for more, or `null` on the last page. Ask for the next page only while you still need more. Do not page through the whole catalog: find talks with `ask` or `talks search`. To watch for new talks, read the RSS feed `https://giftsofprometheus.com/talks/feed.xml` (newest 50, with ETag) instead of listing pages.
-- A list with a `recId` (feed, search, similar, `ask`) returns it at the top of the response. When you open a talk from that list, pass it on: `talks content <slug> --rec-id <recId>`, and `favorites add <slug> --rec-id <recId>` when the user saves it.
+- A list with a `recId` (feed, search, similar, `ask`) returns it at the top of the response. When you open a talk from that list, pass it on: `talks content <slug> --rec-id <recId>`, and `favorites add <slug> --rec-id <recId>` when the user saves it. A `recId` of a list found before sign-in still works after it: the CLI goes on without it and says so on stderr.
 - `request <path>` makes a read-only GET to a full path under `/api/knowledge/` or `/api/account/` that no command covers, for example `request /api/knowledge/talks/<slug>/state` for the user's current reaction and bookmark on a talk.
 <!-- /cli -->
 <!-- mcp -->
