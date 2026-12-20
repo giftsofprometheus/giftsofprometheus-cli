@@ -23,6 +23,7 @@ const talk = {
   ],
   url: page,
   contentUrl: '/api/knowledge/talks/memory-doesn-t-scale/content',
+  durationMs: 3_600_000,
 }
 
 const content = {
@@ -36,7 +37,7 @@ const content = {
     { startMs: 60_000, text: 'three' },
     { startMs: 120_000, text: 'four' },
   ],
-  chapters: [],
+  chapters: [{ id: 'c1', title: 'Chapter', titleEn: 'Chapter', startMs: 2_925_072, endMs: 3_101_500 }],
   publication: talk.publication,
 }
 
@@ -50,6 +51,19 @@ test('agent JSON: the page url is the one link of a talk, the video is videoUrl 
   const server = createServer((request, response) => {
     response.setHeader('Content-Type', 'application/json')
     const url = new URL(request.url ?? '/', 'http://localhost')
+
+    // The service of 0.18.0 refuses a stretch that starts past the end of the text
+    if (url.pathname.endsWith('/content') && Number(url.searchParams.get('fromMs')) >= 3_600_000) {
+      response.statusCode = 400
+
+      return response.end(
+        JSON.stringify({
+          error: 'The stretch starts at 812:31:12, past the end of the talk, which is 1:00:00 long',
+          nextStep: 'giftsofprometheus talks content takes --from and --to in seconds (90), m:ss (1:30) or h:mm:ss (1:02:03)',
+          code: 'range_past_end',
+        })
+      )
+    }
 
     if (url.pathname === '/api/knowledge/talks/memory-doesn-t-scale')
       response.end(JSON.stringify(gone ? { ...talk, publication: { ...talk.publication, availability: 'unavailable' } } : talk))
@@ -100,9 +114,11 @@ test('agent JSON: the page url is the one link of a talk, the video is videoUrl 
       })
 
       let output = ''
+      let stderr = ''
       child.stdout.on('data', chunk => (output += chunk))
+      child.stderr.on('data', chunk => (stderr += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, output, data: mode === '--json' ? JSON.parse(output) : null }))
+      child.on('close', code => resolve({ code, output, stderr, data: mode === '--json' && output ? JSON.parse(output) : null }))
     })
 
   try {
@@ -144,6 +160,8 @@ test('agent JSON: the page url is the one link of a talk, the video is videoUrl 
     assert.equal(ask.data.items[0].talk.description, undefined)
     assert.equal(ask.data.items[0].talk.url, page)
     assert.equal(ask.data.items[0].passages[0].url, `${page}?recId=r&t=5`)
+    // Times come also as --from/--to take them
+    assert.equal(ask.data.items[0].passages[0].from, '0:05')
 
     // JSON asks for paragraphs, which come instead of the segments, with the links the service made
     const whole = await cli(['talks', 'content', 'memory-doesn-t-scale'])
@@ -153,6 +171,12 @@ test('agent JSON: the page url is the one link of a talk, the video is videoUrl 
     assert.equal(whole.data.transcript, undefined)
     assert.equal(whole.data.publication, undefined)
     assert.equal(whole.data.paragraphs.length, 4)
+    assert.deepEqual(
+      whole.data.paragraphs.map(p => p.from),
+      ['0:00', '0:30', '1:00', '2:00']
+    )
+    // A chapter gives its start rounded down and its end rounded up, so the stretch holds all of it
+    assert.deepEqual([whole.data.chapters[0].from, whole.data.chapters[0].to], ['48:45', '51:42'])
 
     // A stretch is the service's: the text that starts in it, nothing before --from or after --to
     const stretch = await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '0:40', '--to', '1:30'])
@@ -162,7 +186,16 @@ test('agent JSON: the page url is the one link of a talk, the video is videoUrl 
       stretch.data.paragraphs.map(p => p.text),
       ['three']
     )
-    assert.deepEqual((await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '10:00'])).data.paragraphs, [])
+    assert.deepEqual((await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '58:00'])).data.paragraphs, [])
+
+    // Milliseconds passed as seconds start past the end: the service refuses it, and it is a bad call (exit 2) with the units
+    const past = await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '2925072', '--to', '3101500'])
+    const refused = JSON.parse(past.stderr).error
+
+    assert.equal(past.code, 2)
+    assert.deepEqual([refused.code, refused.feedback], ['range_past_end', undefined])
+    assert.match(refused.message, /past the end of the talk, which is 1:00:00 long/)
+    assert.match(refused.nextStep, /--from and --to in seconds/)
 
     // The text form reads the segments
     const text = await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '0:40', '--to', '1:30'], false, '--text')

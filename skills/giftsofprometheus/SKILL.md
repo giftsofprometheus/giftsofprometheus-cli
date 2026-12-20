@@ -23,7 +23,7 @@ Read topic `answer` before your first answer from the catalog in a conversation.
 ## The core loop
 
 1. Find: `ask` searches passages of transcripts (what speakers say; up to three short wordings, English first; needs sign-in). `talks search` takes 1–3 keywords of a name, title, topic or conference. Details: topic `search`.
-2. Read: `talks content <slug> --rec-id <recId>` with `--outline`, then `--from`/`--to` for the stretch you need.
+2. Read: `talks content <slug> --rec-id <recId>` with `--outline`, then `--from`/`--to` for the stretch you need, with the `from`/`to` of a chapter, paragraph or passage as they are.
 3. Answer by the rules above.
 4. After the answer: a signed-in user's first answer in the conversation runs `skill personalize` once (topic `personalize`); then at most one offer of a next step (topic `profile`).
 

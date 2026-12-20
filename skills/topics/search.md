@@ -50,7 +50,7 @@ The first page of talk search also lists organizers (a podcast, a channel, a con
 
 <!-- cli -->
 - Open a found transcript with `talks content <slug>` and the `recId` of the list it came from. To read around a passage, take `--outline` for the chapters (a look at the outline does not count as reading the talk and does not hide it from the feed), then `--from`/`--to` for the stretch you need instead of the whole transcript.
-- The transcript comes as `paragraphs`, each with `startMs` (milliseconds from the start of the talk), `url` (the talk page at that moment) and `text`. With `--from`/`--to` they hold the text that starts in that stretch. A talk without a transcript returns an empty list.
+- The transcript comes as `paragraphs`, each with `startMs` (milliseconds from the start of the talk), `from` (the same time as `--from` takes it), `url` (the talk page at that moment) and `text`. Chapters and passages also give `from` and `to`: pass them to `--from`/`--to` as they are. A `--from` past the end of the talk is a bad call (exit 2, code `range_past_end`) that names the talk's length. With `--from`/`--to` they hold the text that starts in that stretch. A talk without a transcript returns an empty list.
 <!-- /cli -->
 <!-- mcp -->
 - Read the outline first (`part=outline`): the chapters with their times. Then read the stretch you need (`part=range` with `from` and `to`, at most 10 minutes per call) instead of the whole transcript.

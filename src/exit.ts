@@ -36,6 +36,8 @@ export const EXIT_BY_CODE = new Map<string, ExitCode>([
   ['password_required', EXIT.person],
   ['invalid_request', EXIT.usage],
   ['invalid_rec_id', EXIT.usage],
+  // A --from past the end of the talk: the service names the length and the units
+  ['range_past_end', EXIT.usage],
   ['recid_required', EXIT.usage],
   ['invalid_recommendation_context', EXIT.usage],
   ['unknown_recommendation', EXIT.usage],
