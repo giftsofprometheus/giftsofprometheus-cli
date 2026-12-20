@@ -2,10 +2,9 @@
 
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { set } from './output.js'
 
 type Env = Record<string, string | undefined>
-
-const set = (value: string | undefined) => value !== undefined && value !== '' && value !== '0' && value.toLowerCase() !== 'false'
 
 /** The flag that turns the report of this run off; read from the arguments too, as a refused call never parses options */
 export const NO_TELEMETRY_FLAG = '--no-telemetry'
@@ -24,7 +23,8 @@ export const telemetryOff = (env: Env, args: readonly string[]) => telemetryOffB
 
 export const TELEMETRY_PATH = '/api/knowledge/telemetry'
 
-const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+/** Hosts a service may run on without HTTPS: this machine */
+export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 
 /**
  * Where the report of the service at `base` goes: exactly `/api/knowledge/telemetry` of its origin, over HTTPS or to
@@ -134,7 +134,6 @@ export const TELEMETRY_ERRORS = [
   'invalid_usage',
   'confirmation_required',
   'public_consent_required',
-  'still_pending',
   'feedback_unavailable',
   'login_denied',
   'login_expired',
@@ -144,6 +143,54 @@ export const TELEMETRY_ERRORS = [
   'network',
   'failed',
 ] as const
+
+/** Error codes of the service this CLI knows; a report names a code of the service only when it is one of them */
+export const SERVICE_ERRORS = [
+  'cross_origin',
+  'cli_required',
+  'not_found',
+  'method_not_allowed',
+  'invalid_request',
+  'login_required',
+  'talk_not_found',
+  'unknown_recommendation',
+  'recid_required',
+  'invalid_recommendation_context',
+  'invalid_rec_id',
+  'unknown_topic',
+  'unknown_topic_or_talk',
+  'range_past_end',
+  'content_event',
+  'rate_limited',
+  'query_quota',
+  'passages_unavailable',
+  'terms_required',
+  'browser_only',
+  'telegram_unavailable',
+  'password_not_allowed',
+  'invalid_password',
+  'invalid_email',
+  'undeliverable_email',
+  'link_other_browser',
+  'code_invalid',
+  'code_exhausted',
+  'link_expired',
+  'current_session',
+  'shared_answer_not_found',
+  'shared_answer_secrets',
+  'shared_answer_too_large',
+  'password_required',
+  'password_needs_mode',
+  'shared_answer_changed',
+  'already_published',
+  'public_consent_required',
+  'internal',
+] as const
+
+const KNOWN_ERRORS = new Set<string>([...TELEMETRY_ERRORS, ...SERVICE_ERRORS])
+
+/** The `error` of a report: a known code as it is, anything else `other`, so no text of an answer ever leaves in a report */
+export const telemetryError = (code: string): string => (KNOWN_ERRORS.has(code) ? code : 'other')
 
 /** The body of `POST /api/knowledge/telemetry` */
 export type TelemetryReport = {

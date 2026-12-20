@@ -28,7 +28,6 @@ export const EXIT_BY_CODE = new Map<string, ExitCode>([
   // The CLI's own
   [USAGE_CODE, EXIT.usage],
   ['confirmation_required', EXIT.person],
-  ['still_pending', EXIT.pending],
   // The service's
   ['login_required', EXIT.person],
   ['terms_required', EXIT.person],

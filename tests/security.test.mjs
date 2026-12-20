@@ -248,7 +248,17 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
         [3, 'c'],
       ]
     )
-    assert.deepEqual(started.deck[0], { n: 1, slug: 'a', title: 'A', summary: 'Short.', speakers: ['Ann'], topics: ['Agents'], event: 'Conf' })
+    // A service without page links: the card gets the page of its slug
+    assert.deepEqual(started.deck[0], {
+      n: 1,
+      slug: 'a',
+      title: 'A',
+      summary: 'Short.',
+      speakers: ['Ann'],
+      topics: ['Agents'],
+      event: 'Conf',
+      url: `${h.base}/talks/a`,
+    })
     assert.deepEqual(h.requests.at(-1).body, {
       interests: [
         { topic: 'agents', level: 'interested' },

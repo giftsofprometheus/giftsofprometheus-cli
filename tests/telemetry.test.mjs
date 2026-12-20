@@ -79,7 +79,14 @@ async function service() {
         // An answer that never comes: the command waits until it is interrupted
       } else if (request.url?.startsWith('/api/knowledge/talks?')) response.end(JSON.stringify({ items: [], total: 4, page: 1 }))
       else if (request.url?.startsWith('/api/knowledge/passages?')) response.end(JSON.stringify({ items: [] }))
-      else {
+      else if (request.url === '/api/auth/device/token') {
+        response.statusCode = 400
+        response.end(JSON.stringify({ error: 'access_denied' }))
+      } else if (request.url === '/api/knowledge/talks/odd') {
+        // A code that is no code of the service: text that must not leave in a report
+        response.statusCode = 400
+        response.end(JSON.stringify({ error: 'Odd', code: 'private_words_of_the_user' }))
+      } else {
         response.statusCode = 404
         response.end(JSON.stringify({ error: 'Not found', code: 'not_found' }))
       }
@@ -204,6 +211,25 @@ test('one report per run: command, exit code, option names and counts, never the
     const fifth = JSON.parse((await reportsAfter(server, 5)).at(-1).body)
     assert.deepEqual([fifth.command, fifth.error], ['', 'unknownCommand'])
 
+    // A group without its command is a bad call too, and -o names the output of a refused call
+    const group = await run(server.base, config, ['-o', 'text', 'talks'])
+    assert.equal(group.code, 2)
+    const sixth = JSON.parse((await reportsAfter(server, 6)).at(-1).body)
+    assert.deepEqual([sixth.command, sixth.exitCode, sixth.error, sixth.output], ['talks', 2, 'invalid_usage', 'text'])
+
+    // A code this CLI does not know leaves as `other`, in the body the sender sent
+    assert.equal((await run(server.base, config, ['--json', 'talks', 'get', 'odd'])).code, 1)
+    const seventh = (await reportsAfter(server, 7)).at(-1)
+    assert.equal(JSON.parse(seventh.body).error, 'other')
+    assert.doesNotMatch(seventh.body, /private_words/)
+
+    // A sign-in the user declined is an outcome on stdout, and the report names it
+    const pendingLogin = { base: server.base, deviceCode: 'dc', userCode: 'CODE-0001', interval: 1, deadline: Date.now() + 600_000 }
+    await writeFile(join(config, 'giftsofprometheus', 'login.json'), JSON.stringify(pendingLogin), { mode: 0o600 })
+    assert.equal((await run(server.base, config, ['--json', 'login', '--wait', '--timeout', '2'])).code, 1)
+    const eighth = JSON.parse((await reportsAfter(server, 8)).at(-1).body)
+    assert.deepEqual([eighth.command, eighth.exitCode, eighth.error], ['login', 1, 'login_denied'])
+
     // A session of another service never goes with the report
     const other = await service()
 
@@ -234,7 +260,6 @@ test('nothing is sent when turned off, for --help and --version, or to a service
       [['--help'], {}],
       [['talks', 'search', '--help'], {}],
       [['--version'], {}],
-      [['talks'], {}],
     ]) {
       const result = await run(server.base, config, args, env)
       assert.ok(result.code === 0 || result.code === 1, `${args.join(' ')}: ${result.stderr}`)

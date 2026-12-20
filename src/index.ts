@@ -6,7 +6,9 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { installationId as createdInstallationId } from './installation.js'
 import { fileURLToPath } from 'node:url'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import * as text from './render.js'
@@ -16,7 +18,17 @@ import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, r
 import { living, pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
-import { invocation, NO_TELEMETRY_FLAG, sendDetached, TELEMETRY_TIMEOUT_MS, telemetryOffBy, telemetryTarget, type TelemetryReport } from './telemetry.js'
+import {
+  invocation,
+  LOCAL_HOSTS,
+  NO_TELEMETRY_FLAG,
+  sendDetached,
+  TELEMETRY_TIMEOUT_MS,
+  telemetryError,
+  telemetryOffBy,
+  telemetryTarget,
+  type TelemetryReport,
+} from './telemetry.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
 
@@ -86,29 +98,11 @@ const guestListsSchema = z.object({ base: z.string(), ids: z.array(z.string()).m
 
 type GuestLists = z.infer<typeof guestListsSchema>
 
-type ClientId = { id: string }
-
 let clientId: Promise<string | null> | undefined
 
-/** Created once; a config folder that cannot be written only drops the header, it never fails a command */
+/** Created once, as the sender of reports creates it; a config folder that cannot be written only drops the header, it never fails a command */
 function installationId(): Promise<string | null> {
-  clientId ??= (async () => {
-    try {
-      const parsed = z.object({ id: z.uuid() }).safeParse(JSON.parse(await readFile(clientFile, 'utf8')))
-
-      if (parsed.success) return parsed.data.id
-    } catch {}
-
-    const id = randomUUID()
-
-    try {
-      await saveJson(clientFile, { id })
-
-      return id
-    } catch {
-      return null
-    }
-  })()
+  clientId ??= createdInstallationId(clientFile, secureDirectory)
 
   return clientId
 }
@@ -176,15 +170,17 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
 }
 
 // A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
-async function saveJson(
-  file: string,
-  value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | ClientId | SkillState | Consent | GuestLists | Searches
-) {
+/** The config folder, created when missing; one of another user or not a folder is refused */
+async function secureDirectory() {
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const info = await lstat(directory)
 
   if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) throw new ApiError(`Unsafe config directory: ${directory}`)
   await chmod(directory, 0o700)
+}
+
+async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | SkillState | Consent | GuestLists | Searches) {
+  await secureDirectory()
   const temporary = join(directory, `.state-${randomUUID()}.json`)
 
   try {
@@ -272,7 +268,7 @@ async function request(
   if (target.origin !== new URL(base).origin || !publicApi.some(prefix => target.pathname.startsWith(prefix)))
     throw new UsageError(`Path must start with ${publicApi.join(', ')}`)
 
-  if (target.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
+  if (target.protocol !== 'https:' && !LOCAL_HOSTS.includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
   const credential = authenticated ? await stored() : null
   const headers = new Headers({ 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` })
 
@@ -315,9 +311,10 @@ async function request(
 
       if (timedOut && left < timeoutMs) throw new DeadlineReached()
 
-      // A refused or reset connection never reached the service, so any method may repeat. A timeout may have, and an
-      // answer that broke off after its headers did, so neither does, except a GET: a read is safe to repeat
-      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut && (response === undefined || method === 'GET')) {
+      // A GET is safe to repeat. Any other method repeats only when its request surely never left: the connection was
+      // refused or the host was not found. A reset, a timeout or an answer that broke off may come after the service
+      // acted, so such a change is not sent twice
+      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut && (method === 'GET' || (response === undefined && neverSent(e)))) {
         await pause(RETRY_DELAYS_MS[attempt - 1])
         continue
       }
@@ -370,9 +367,10 @@ async function request(
 
     const code = failure.success ? failure.data.code : undefined
 
-    // 502-504 without a service error code come from the proxy in front of the service: a restart or a dropped connection
+    // 502-504 without a service error code come from the proxy in front of the service: a restart or a dropped connection.
+    // A change repeats only after 503, which the proxy gives when no service runs; a 502 or a 504 may come after it acted
     if (GATEWAY_STATUSES.has(response.status) && code === undefined) {
-      if (retry && attempt < RETRY_DELAYS_MS.length + 1) {
+      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && (method === 'GET' || response.status === 503)) {
         await pause(RETRY_DELAYS_MS[attempt - 1])
         continue
       }
@@ -400,6 +398,16 @@ async function request(
   }
 }
 
+/** Codes of a connection that never opened, so the request never reached the service */
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])
+
+/** Whether a failed fetch never sent its request: the code of its cause, as Node gives it */
+function neverSent(e: unknown): boolean {
+  const cause = z.object({ cause: z.object({ code: z.string() }) }).safeParse(e)
+
+  return cause.success && NEVER_SENT.has(cause.data.cause.code)
+}
+
 // Two repeats after a gateway error or a connection failure: a deploy switch or a dropped keep-alive connection passes in seconds
 /** The service could not be reached or its proxy failed: a matter of the network, not of the CLI */
 class TransportError extends ApiError {}
@@ -415,6 +423,12 @@ async function bodyWithin(response: Response, signal: AbortSignal): Promise<stri
   const decoder = new TextDecoder()
   const stop = () => reader.cancel(signal.reason).catch(() => {})
   let text = ''
+
+  // A signal that fired before the read gets no abort event: the reader is cancelled here
+  if (signal.aborted) {
+    await stop()
+    throw signal.reason
+  }
 
   signal.addEventListener('abort', stop, { once: true })
 
@@ -449,27 +463,57 @@ class DeadlineReached extends ApiError {
   }
 }
 
+/** Locks this run holds, released on Ctrl-C too, so the next run does not wait for a lock of a run that is gone */
+const heldLocks = new Set<string>()
+
+/** Whether the run that wrote a lock is gone: the lock holds its process id. Unknown (an empty lock being written, another machine) is alive */
+async function ownerGone(lock: string): Promise<boolean> {
+  const pid = Number(await readFile(lock, 'utf8').catch(() => ''))
+
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false
+
+  try {
+    process.kill(pid, 0)
+
+    return false
+  } catch (e) {
+    return e instanceof Error && 'code' in e && e.code === 'ESRCH'
+  }
+}
+
 /**
  * Runs `fn` while holding `lock`, so two runs at once cannot both issue a sign-in code or a Telegram link and leave the
- * person with the one that was replaced. A lock older than a request with its repeats was left by a run that died.
+ * person with the one that was replaced. A lock whose run is gone, or older than `staleMs`, is taken over; a lock that
+ * disappears meanwhile is simply tried again.
  */
-async function withLock<T>(lock: string, fn: () => Promise<T>, deadline = Infinity): Promise<T> {
+async function withLock<T>(
+  lock: string,
+  fn: () => Promise<T>,
+  deadline = Infinity,
+  { staleMs = LOCK_STALE_MS, waitMs = LOCK_WAIT_MS, busy = `Another run of the CLI holds ${lock}. Try again in a minute` } = {}
+): Promise<T> {
   await mkdir(directory, { recursive: true, mode: 0o700 })
-  const until = Date.now() + LOCK_WAIT_MS
+  const until = Date.now() + waitMs
 
   for (;;) {
     try {
-      await (await open(lock, 'wx', 0o600)).close()
+      const handle = await open(lock, 'wx', 0o600)
+
+      heldLocks.add(lock)
+      await handle.writeFile(String(process.pid)).finally(() => handle.close())
       break
     } catch (e) {
       if (!(e instanceof Error && 'code' in e && e.code === 'EEXIST')) throw e
 
       const age = await stat(lock).then(
         info => Date.now() - info.mtimeMs,
-        () => 0
+        () => null
       )
 
-      if (age > LOCK_STALE_MS) {
+      // Released between the two calls: try again at once
+      if (age === null) continue
+
+      if (age > staleMs || (await ownerGone(lock))) {
         await unlink(lock).catch(() => {})
         continue
       }
@@ -477,7 +521,7 @@ async function withLock<T>(lock: string, fn: () => Promise<T>, deadline = Infini
       // A wait with a --timeout does not outlast it waiting for the lock either
       if (Date.now() >= deadline) throw new DeadlineReached()
 
-      if (Date.now() > until) throw new ApiError(`Another run of the CLI holds ${lock}. Try again in a minute`)
+      if (Date.now() > until) throw new ApiError(busy)
       await sleep(100)
     }
   }
@@ -485,6 +529,7 @@ async function withLock<T>(lock: string, fn: () => Promise<T>, deadline = Infini
   try {
     return await fn()
   } finally {
+    heldLocks.delete(lock)
     await unlink(lock).catch(() => {})
   }
 }
@@ -571,7 +616,7 @@ const orDryRun =
 const hints: Array<{ json: string; human: string | null }> = []
 
 /** `human` replaces the line for a person; null shows nothing, when the text output already says it */
-const hint = (json: string, human: string | null = json) => hints.push({ json, human: human === null ? null : printable(human) })
+const hint = (json: string, human: string | null = json) => hints.push({ json: printable(json), human: human === null ? null : printable(human) })
 
 /** `X-Inbox-Unread` of an answer: the service tells of unread messages of the agent inbox in every answer until they are read */
 function inboxHint(header: string | null) {
@@ -585,6 +630,12 @@ function inboxHint(header: string | null) {
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
 const escapeC1 = (json: string) => json.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
+// `request` prints the answer of the service as it came, without the agent's view of a talk
+let asServed = false
+
+/** JSON for a stream that is a terminal gets DEL and C1 escaped, as a person's terminal would act on them; a pipe gets it as it is */
+const forTerminal = (json: string, stream: NodeJS.WriteStream) => (stream.isTTY ? escapeC1(json) : json)
+
 // JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
 function out<Args extends unknown[]>(value: unknown, render: Render<Args> | undefined, args: Args) {
   const json = jsonMode()
@@ -595,7 +646,9 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
     console.log(raw === undefined ? JSON.stringify(value) : process.stdout.isTTY ? escapeC1(raw) : raw)
   else
     console.log(
-      json ? JSON.stringify(withNext(agentView(value), hints)) : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2)))
+      json
+        ? forTerminal(JSON.stringify(withNext(asServed ? value : agentView(value), hints)), process.stdout)
+        : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2)))
     )
 
   for (const line of hints.splice(0)) {
@@ -631,6 +684,10 @@ function agentView(value: unknown): unknown {
 
   if (!record.success) return value
   const view = new Map(Object.entries(record.data).map(([key, field]) => [key, agentView(field)]))
+  const slug = z.string().min(1).safeParse(view.get('slug'))
+
+  // A service from before page links sends none: the link of the talk page is made of its slug, as the text form does
+  if (!view.has('url') && slug.success && (view.has('publication') || view.has('contentUrl'))) view.set('url', `${base}/talks/${encodeURIComponent(slug.data)}`)
 
   if (z.string().safeParse(view.get('url')).success && (view.has('publication') || view.has('contentUrl'))) {
     view.delete('publication')
@@ -726,16 +783,19 @@ function printError(error: {
 
   if (jsonMode())
     console.error(
-      JSON.stringify({
-        error: {
-          message,
-          status,
-          ...(code ? { code } : {}),
-          ...(nextStep ? { nextStep } : {}),
-          ...(findings ? { findings } : {}),
-          ...(feedback ? { feedback } : {}),
-        },
-      })
+      forTerminal(
+        JSON.stringify({
+          error: {
+            message,
+            status,
+            ...(code ? { code } : {}),
+            ...(nextStep ? { nextStep } : {}),
+            ...(findings ? { findings } : {}),
+            ...(feedback ? { feedback } : {}),
+          },
+        }),
+        process.stderr
+      )
     )
   else {
     console.error(printable(message))
@@ -744,6 +804,19 @@ function printError(error: {
 
     if (nextStep) console.error(`Next: ${printable(nextStep)}`)
   }
+}
+
+/**
+ * A failure of the CLI itself, which the project may want to hear about: an exception of its own, an answer of a shape it
+ * cannot read, or a service failure (5xx) without a code. Never an answer the service explains with a code or a 4xx,
+ * the network, a wait or a sign-in that ended, nor a state of this machine the message already explains.
+ */
+function cliFailure(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true
+
+  if (e instanceof TransportError || e instanceof DeadlineReached) return false
+
+  return e.code === undefined && e.status >= 500
 }
 
 function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, render?: Render<Args>) {
@@ -758,14 +831,8 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
         console.error(`Sign-in needed. Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
         const signed = await waitLogin(device, Infinity)
 
-        // A wait without a limit ends signed in or expired (an error); anything else is said as it is, never as signed in
-        if (!('signedIn' in signed)) {
-          console.error(`Next: ${printable(signed.nextStep)}`)
-          exit(resultExit)
-
-          return
-        }
-
+        // A wait without a limit ends signed in or expired (an error): never pending, so this only narrows the type
+        if (!('signedIn' in signed)) throw new ApiError('The sign-in did not finish')
         console.error(text.signedIn({ signedIn: true }))
         resultExit = EXIT.ok
         out(await fn(...args), render, args)
@@ -790,7 +857,7 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
         ...(code ? { code } : {}),
         ...(nextStep ? { nextStep } : {}),
         ...(e instanceof ApiError && e.findings ? { findings: e.findings } : {}),
-        reportable: exitCode === EXIT.error && !(e instanceof TransportError || e instanceof DeadlineReached || signInEnded(e)),
+        reportable: exitCode === EXIT.error && cliFailure(e),
       })
       exit(exitCode)
     }
@@ -996,9 +1063,10 @@ async function savedReading(): Promise<Reading | undefined> {
   return (await readState(consentFile, consentSchema))?.reading
 }
 
-/** A new account starts unasked: the answer of the previous one is dropped on login and logout */
+/** A new account starts unasked and without searches: the answer and the recent searches of the previous one are dropped on login and logout */
 async function forgetReading() {
   await unlink(consentFile).catch(() => {})
+  await unlink(searchesFile).catch(() => {})
 }
 
 const skillLock = join(directory, 'skill.lock')
@@ -1009,38 +1077,12 @@ const SKILL_LOCK_STALE_MS = 30_000
 const SKILL_LOCK_WAIT_MS = 10_000
 
 /** One personalize at a time on this machine: the answer and the tail are read and written inside, so a late run never undoes a newer answer */
-async function withSkillLock<T>(work: () => Promise<T>): Promise<T> {
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  const deadline = Date.now() + SKILL_LOCK_WAIT_MS
-
-  for (;;) {
-    try {
-      await (await open(skillLock, 'wx', 0o600)).close()
-      break
-    } catch (e) {
-      if (!(e instanceof Error && 'code' in e && e.code === 'EEXIST')) throw e
-
-      const age = await stat(skillLock).then(
-        info => Date.now() - info.mtimeMs,
-        () => SKILL_LOCK_STALE_MS + 1
-      )
-
-      if (age > SKILL_LOCK_STALE_MS) {
-        await unlink(skillLock).catch(() => {})
-        continue
-      }
-
-      if (Date.now() > deadline) throw new ApiError('Another skill personalize is running; try again in a few seconds')
-      await sleep(100)
-    }
-  }
-
-  try {
-    return await work()
-  } finally {
-    await unlink(skillLock).catch(() => {})
-  }
-}
+const withSkillLock = <T>(work: () => Promise<T>): Promise<T> =>
+  withLock(skillLock, work, Infinity, {
+    staleMs: SKILL_LOCK_STALE_MS,
+    waitMs: SKILL_LOCK_WAIT_MS,
+    busy: 'Another skill personalize is running; try again in a few seconds',
+  })
 
 // Where agents and `npx skills add` keep personal and project skills
 function skillDirectories() {
@@ -1245,39 +1287,41 @@ async function livingLogin(): Promise<DeviceLogin | null> {
   return null
 }
 
+/** The code shown before expired unconfirmed: the new one says so */
+const EXPIRED_BEFORE = { previous: 'expired', message: 'The previous sign-in code expired before it was confirmed; this is a new one.' } as const
+
 /**
- * `login --start`: the pending code while it lives, else a new one. A pending code is polled once first: the person may
- * have confirmed it already, and then the run signs in (exit 0) instead of showing a used code again. The lock keeps two
- * runs from issuing two codes.
+ * `login --start`: the pending code while it lives, else a new one. A stored code is polled once first, also when it is
+ * about to expire or has expired by this machine's clock: the person may have confirmed it (the run signs in, exit 0) or
+ * declined it (the outcome, as `login --wait` gives it), and a code the service calls expired is followed by a new one
+ * that says so. The lock keeps two runs from issuing two codes.
  */
 function startLoginForPerson() {
   return withLock(`${pendingLogin}.lock`, async () => {
-    const saved = await livingLogin()
+    const saved = await readState(pendingLogin, deviceLoginSchema)
 
     if (saved) {
-      const once = await pollLogin(saved, Date.now() + 10_000)
-        .catch(async e => {
-          if (e instanceof LoginExpired) return null
-
-          if (signInEnded(e)) await unlink(pendingLogin).catch(() => {})
-          throw e
-        })
+      const once = await pollLogin(saved, Math.min(Date.now() + 10_000, Math.max(saved.deadline, Date.now() + 5_000)))
+        .then(poll => ('done' in poll ? poll : ('pending' as const)))
         .catch(e => {
-          // The user declined the code this run would show again: the same outcome as `login --wait` gives, on stdout
-          if (!(signInEnded(e) && e.code === 'login_denied')) throw e
+          if (e instanceof LoginExpired) return 'expired' as const
 
-          return 'denied' as const
+          // The user declined the code this run would show again: the same outcome as `login --wait` gives, on stdout
+          if (signInEnded(e) && e.code === 'login_denied') return 'denied' as const
+          throw e
         })
 
       if (once === 'denied') {
+        await unlink(pendingLogin).catch(() => {})
         resultExit = EXIT.error
+        runError = 'login_denied'
 
         return signInOutcome('login_denied')
       }
 
-      if (once && 'done' in once) return finishLogin(once.done)
+      if (once !== 'pending' && once !== 'expired') return finishLogin(once.done, saved, true)
 
-      if (once) {
+      if (once === 'pending' && reusable(saved.deadline)) {
         awaitPerson()
 
         return loginPrompt(saved)
@@ -1289,8 +1333,8 @@ function startLoginForPerson() {
       await saveJson(pendingLogin, device)
       awaitPerson()
 
-      // The code shown before expired unconfirmed: the new one says so
-      return { ...loginPrompt(device), previous: 'expired', message: 'The previous sign-in code expired before it was confirmed; this is a new one.' }
+      // A code still pending but about to expire is replaced without a word; one that expired is named
+      return once === 'expired' || !living(saved.deadline) ? { ...loginPrompt(device), ...EXPIRED_BEFORE } : loginPrompt(device)
     }
 
     const device = await startLogin()
@@ -1340,6 +1384,7 @@ async function login(options: { start?: boolean; wait?: boolean; timeout?: strin
     return waitLogin(device, deadline).catch(e => {
       if (!signInEnded(e)) throw e
       resultExit = EXIT.error
+      runError = e.code
 
       return signInOutcome(e.code)
     })
@@ -1399,9 +1444,15 @@ async function pollLogin(device: DeviceLogin, deadline: number): Promise<Poll<z.
   }
 }
 
-async function finishLogin(token: z.infer<typeof tokenSchema>) {
+/**
+ * Saves the session of a confirmed code and removes the pending code only while it is still this one: a newer `--start`
+ * may have issued another code meanwhile, and the user may be looking at it. `locked`: the caller holds the lock already.
+ */
+async function finishLogin(token: z.infer<typeof tokenSchema>, device: DeviceLogin, locked = false) {
   await saveJson(credentials, { base, token: token.access_token })
-  await unlink(pendingLogin).catch(() => {})
+
+  if (locked) await unlink(pendingLogin).catch(() => {})
+  else await changePending(pendingLogin, deviceLoginSchema, saved => saved.deviceCode === device.deviceCode, null)
   await unlink(pendingTelegram).catch(() => {})
   await forgetReading()
 
@@ -1423,10 +1474,16 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
     if (e instanceof LoginExpired) return { expired: true as const }
 
     if (e instanceof ApiError && e.code === 'login_denied') await changePending(pendingLogin, deviceLoginSchema, same, null)
+    // Another wait on this code won the race: the service refuses the used code, while the sign-in itself succeeded
+    else if (await finishedElsewhere(device)) return { signedIn: true as const }
     throw e
   })
 
-  if ('done' in result) return finishLogin(result.done)
+  if ('signedIn' in result) return { signedIn: true }
+
+  if ('done' in result) return finishLogin(result.done, device)
+
+  if ('expired' in result && (await finishedElsewhere(device))) return { signedIn: true }
 
   if ('expired' in result) {
     await changePending(pendingLogin, deviceLoginSchema, same, null)
@@ -1449,6 +1506,13 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
       `The user has not confirmed the code yet. Run \`${loginWait()}\` again to keep waiting, or give the user the link and the code once more if they lost them.`
     ),
   }
+}
+
+/** Another run signed in with this code: it saved the session and removed the code, which a newer `--start` may have replaced */
+async function finishedElsewhere(device: DeviceLogin) {
+  const pending = await readState(pendingLogin, deviceLoginSchema).catch(() => null)
+
+  return pending?.deviceCode !== device.deviceCode && (await stored()) !== null
 }
 
 /** The user declined the sign-in, or its code expired unconfirmed: the sign-in has ended, the CLI did not fail */
@@ -1488,11 +1552,18 @@ async function resolveTalk(value: string) {
 // The service checks the recId against its own deliveries; the CLI only refuses what cannot be one
 const recIdOption = z.uuid()
 
-async function rememberGuestList(recId: string) {
-  const known = (await readState(guestListsFile, guestListsSchema))?.ids ?? []
+/** Read and written under a lock, so guest searches run at once keep each other's recId */
+function rememberGuestList(recId: string) {
+  return withLock(
+    `${guestListsFile}.lock`,
+    async () => {
+      const known = (await readState(guestListsFile, guestListsSchema))?.ids ?? []
 
-  if (known.includes(recId)) return
-  await saveJson(guestListsFile, { base, ids: [...known, recId].slice(-GUEST_LISTS_MAX) })
+      if (known.includes(recId)) return
+      await saveJson(guestListsFile, { base, ids: [...known, recId].slice(-GUEST_LISTS_MAX) })
+    },
+    Date.now() + PENDING_LOCK_MS
+  )
 }
 
 /**
@@ -1563,6 +1634,10 @@ program.exitOverride()
 program.configureOutput({
   outputError: (str, write) => {
     if (!jsonMode()) write(str)
+  },
+  // The help commander prints for a group called without its command: JSON mode gets one error document instead
+  writeErr: str => {
+    if (!jsonMode()) process.stderr.write(str)
   },
 })
 
@@ -1727,11 +1802,12 @@ program
         searchResults = found.success ? found.data.items.length : undefined
         const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
-        if (stopSearching(seen)) hint(repeatHint(seen), null)
+        // `ask` needs sign-in: the user is signed in here
+        if (stopSearching(seen)) hint(repeatHint(seen, true), null)
         else {
           if (burst(seen)) hint(burstHint(seen), null)
 
-          if (empty) hint(emptyAskHint())
+          if (empty) hint(emptyAskHint(), emptyAskHuman())
         }
 
         return withSearchFacts(result, seen)
@@ -1745,10 +1821,14 @@ const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
 
 /**
  * After an empty `ask`: the search already matched the meaning of every formulation, so new wordings of the same question
- * find nothing either. Agents repeated it dozens of times without this (GOP-203)
+ * find nothing either. Agents repeated it dozens of times without this
  */
 const emptyAskHint = () =>
   `Next: no transcript passage matches. Do not repeat the search with new wordings of the same question. For a name, a title or a conference use ${cmd()} talks search, as passages may miss them. Otherwise tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
+
+/** The same for a person in a terminal: what to try, without the instructions for an agent */
+const emptyAskHuman = () =>
+  `No transcript passage matches. For a name, a title or a conference try ${cmd()} talks search; to ask the editor for talks on it: ${cmd()} suggest -- '<your request>'`
 
 type SearchSeen = { repeated: boolean; minutesAgo: number; fruitless: number; recent: number }
 
@@ -1756,7 +1836,7 @@ const searchKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim
 
 /**
  * Records a search in the history of this machine and says whether the same one ran in the last 30 minutes, how many
- * searches in a row, this one included, found nothing useful, and how many ran in the last two minutes. Under a lock, so
+ * searches in a row, this one included, found nothing useful, and how many ran in the last `BURST_MS`. Under a lock, so
  * searches run in parallel each see the others. The history is a convenience: a failure to read or write it, or a busy
  * lock, is no error.
  */
@@ -1805,12 +1885,12 @@ function withSearchFacts(result: unknown, seen: SearchSeen) {
 const burstHint = (seen: SearchSeen) => `Next: this is search ${seen.recent} on this installation in the last ${BURST_MS / 1000} seconds.`
 
 /** The hint after a repeated search or a run of fruitless ones, instead of the hints that suggest searching again */
-function repeatHint(seen: SearchSeen) {
+function repeatHint(seen: SearchSeen, signedIn: boolean) {
   const what = seen.repeated
     ? `this exact search already ran ${seen.minutesAgo ? `${seen.minutesAgo} min ago` : 'a moment ago'} and returns the same results`
     : `the last ${seen.fruitless} searches found nothing useful`
 
-  return `Next: ${what}. Stop searching: tell the user what the catalog has on the request, or that it has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
+  return `Next: ${what}. Stop searching: tell the user what the catalog has on the request, or that it has no talk on it, and offer to send the topic to the editor (${signedIn ? `${cmd()} suggest -- '<the request in the user words>'` : 'suggest, which needs sign-in'}); send only the text the user agreed to.`
 }
 
 /** The service takes one to three texts of up to 200 characters; a plain message tells an agent what to drop */
@@ -1837,9 +1917,13 @@ function clock(total: number) {
 
 /** Seconds as `90`, `1:30` or `1:02:03` */
 function seconds(value: string) {
-  if (!/^\d+(:\d{1,2}){0,2}$/.test(value)) throw new UsageError(`Invalid time "${value}": use seconds (90), m:ss (1:30) or h:mm:ss (1:02:03)`)
+  const parts = value.split(':')
 
-  return value.split(':').reduce((total, part) => total * 60 + Number(part), 0)
+  // Minutes and seconds after the first part are below 60: 1:99 is a typo, not 2:39
+  if (!/^\d+(:\d{1,2}){0,2}$/.test(value) || parts.slice(1).some(part => Number(part) > 59))
+    throw new UsageError(`Invalid time "${printable(value)}": use seconds (90), m:ss (1:30) or h:mm:ss (1:02:03)`)
+
+  return parts.reduce((total, part) => total * 60 + Number(part), 0)
 }
 
 const contentShape = z.object({ transcript: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
@@ -1848,7 +1932,7 @@ const contentShape = z.object({ transcript: z.array(z.object({ startMs: z.number
 // service ignores the request and sends the segments, which are then cut here
 const paragraphsShape = z.object({ paragraphs: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
 
-/** An outline as the service answers `part=outline` (GOP-67): the chapters and the number of segments, no transcript */
+/** An outline as the service answers `part=outline`: the chapters and the number of segments, no transcript */
 const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
 
 const talks = program.command('talks').description('Browse talks')
@@ -1858,7 +1942,7 @@ const pageShape = z.object({ page: z.number().int().min(1), totalPages: z.number
 const listShape = z.record(z.string(), z.unknown())
 
 /**
- * One page per call (GOP-210): the JSON names the next page, null on the last, from the page and the number of pages the
+ * One page per call: the JSON names the next page, null on the last, from the page and the number of pages the
  * service gave. A list the service does not page (or an answer without them) has no next page.
  */
 function withNextPage(result: unknown) {
@@ -1934,7 +2018,7 @@ withFilters(
 
       const signedIn = Boolean(await stored())
 
-      if (stopSearching(seen)) hint(repeatHint(seen), null)
+      if (stopSearching(seen)) hint(repeatHint(seen, signedIn), null)
       else {
         if (burst(seen)) hint(burstHint(seen), null)
         const advice = page.success ? weakSearchHint(query, options, page.data, signedIn) : null
@@ -1981,7 +2065,7 @@ const weakPage = z.object({
 const queryWords = (query: string) => query.split(/[\s/,;:|]+/).filter(Boolean).length
 
 /**
- * The next step after a weak first page (ADR-0026 of the service): no talks, or at most 5 for 3 or more words. Shorter
+ * The next step after a weak first page: no talks, or at most 5 for 3 or more words. Shorter
  * queries of the same words when the service named them; else how to shorten; then passage search, which a guest's agent
  * offers to the person instead of starting the sign-in itself. Null when the result is not weak.
  */
@@ -2039,8 +2123,8 @@ talks
         const signedIn = Boolean(await stored())
         hint(
           signedIn
-            ? `Next: the full transcript — ${cmd()} talks content ${talk.slug}`
-            : `Next: the full transcript — ${cmd()} talks content ${talk.slug} (asks the user to sign in in the browser first). Until then \`description\` is all there is: the site's summary of the talk, not the speakers' words.`
+            ? `Next: the full transcript — ${cmd()} talks content ${shellArg(String(talk.slug))}`
+            : `Next: the full transcript — ${cmd()} talks content ${shellArg(String(talk.slug))} (asks the user to sign in in the browser first). Until then \`description\` is all there is: the site's summary of the talk, not the speakers' words.`
         )
         const video = videoShape.safeParse(talk.publication)
 
@@ -2066,19 +2150,25 @@ talks
         const to = options.to === undefined ? Infinity : seconds(options.to) * 1000
 
         if (from >= to) throw new UsageError('--from must be earlier than --to')
+        const ranged = options.from !== undefined || options.to !== undefined
+
+        if (options.outline && ranged) throw new UsageError('--outline lists the chapters of the whole talk: drop --from and --to, or drop --outline')
+        // A stretch is asked of the service in both modes, so a --from past the end is refused the same way (exit 2) and
+        // never counted as a reading; JSON asks for paragraphs of the whole text too
+        const asParagraphs = jsonMode() || ranged
         const talk = await resolveTalk(id)
 
         const raw = await withList(options.recId, list =>
           request(
-            `/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options.outline, jsonMode() ? { from, to } : undefined)}`,
+            `/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options.outline, asParagraphs ? { from, to } : undefined)}`,
             'POST'
           )
         )
 
-        const whole = !options.outline && options.from === undefined && options.to === undefined
-        // A service before GOP-67 ignores `part` and sends the transcript; then the outline is cut here as before. Paragraphs
-        // come already of the range
-        const served = options.outline ? outlineShape.safeParse(raw) : jsonMode() ? paragraphsShape.safeParse(raw) : null
+        const whole = !options.outline && !ranged
+        // A service without outlines ignores `part` and sends the transcript; then the outline is cut here as before.
+        // Paragraphs come already of the range
+        const served = options.outline ? outlineShape.safeParse(raw) : asParagraphs ? paragraphsShape.safeParse(raw) : null
         const parsed = whole || served?.success ? null : contentShape.safeParse(raw)
 
         if (parsed && !parsed.success) {
@@ -2092,7 +2182,9 @@ talks
         const result = keepRaw(
           raw,
           served?.success
-            ? served.data
+            ? 'paragraphs' in served.data && !jsonMode()
+              ? { ...served.data, paragraphs: undefined, transcript: served.data.paragraphs }
+              : served.data
             : content === null
               ? raw
               : options.outline
@@ -2102,8 +2194,8 @@ talks
 
         // After the transcript: talks like this one, or saving it if the user found it useful
         hint(
-          `Next: similar talks — ${cmd()} talks similar ${talk.slug}; save it if the user asks — ${cmd()} favorites add ${talk.slug}`,
-          `Next: similar talks — ${cmd()} talks similar ${talk.slug}; save to favorites — ${cmd()} favorites add ${talk.slug}${options.recId ? ` --rec-id ${options.recId}` : ''}`
+          `Next: similar talks — ${cmd()} talks similar ${shellArg(String(talk.slug))}; save it if the user asks — ${cmd()} favorites add ${shellArg(String(talk.slug))}`,
+          `Next: similar talks — ${cmd()} talks similar ${shellArg(String(talk.slug))}; save to favorites — ${cmd()} favorites add ${shellArg(String(talk.slug))}${options.recId ? ` --rec-id ${options.recId}` : ''}`
         )
 
         return result
@@ -2127,7 +2219,7 @@ talks
           await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/similar`)
         )
 
-        if (result.recId) hint(`Next: open one with ${cmd()} talks content <slug> --rec-id ${result.recId}`, null)
+        if (result.recId) hint(`Next: open one with ${cmd()} talks content <slug> --rec-id ${shellArg(result.recId)}`, null)
 
         return result
       },
@@ -2296,8 +2388,8 @@ function brief(t: z.infer<typeof card>) {
     speakers: t.speakers.map(s => s.name),
     topics: t.topics.map(s => s.title),
     event: t.event?.name ?? null,
-    // The site page from the service; an older service sends none
-    ...(t.url ? { url: t.url } : {}),
+    // The site page from the service; for an older service, which sends none, the page of its slug
+    url: t.url ?? `${base}/talks/${encodeURIComponent(t.slug)}`,
   }
 }
 
@@ -2448,7 +2540,7 @@ onboarding
   .option('--query-text <text>', 'replace the query text kept in the draft')
   .action(run(onboardingFinish, view(z.object({ saved: z.literal(true), mailings: text.mailingsSchema.nullable() }), onboardingSaved)))
 
-// ── inbox: the project's mailings for the agent, by the user's subscription (giftsofprometheus ADR-0030) ──
+// ── inbox: the project's mailings for the agent, by the user's subscription ──
 
 const inbox = program
   .command('inbox')
@@ -2501,7 +2593,7 @@ inbox
   .addOption(new Option('--mailing <name>', 'updates (project news), digest (weekly letter) or all').choices(['updates', 'digest', 'all']).default('all'))
   .action(run(switchInbox(false), view(text.subscriptionSchema, text.subscription)))
 
-// ── mailings: the project's mailings by channel (giftsofprometheus GOP-198) ──
+// ── mailings: the project's mailings by channel ──
 
 const mailingsCommand = program
   .command('mailings')
@@ -2595,20 +2687,23 @@ async function waitTelegram(link: TelegramLink, deadline: number) {
   })
 
   if ('done' in result) {
-    await unlink(pendingTelegram).catch(() => {})
+    await changePending(pendingTelegram, telegramLinkSchema, saved => saved.url === link.url, null)
 
     return result.done
   }
 
   if ('expired' in result) {
     await changePending(pendingTelegram, telegramLinkSchema, saved => saved.url === link.url, null)
-    throw new ApiError('The link expired before Telegram was linked', 1, 'telegram_link_expired', `Get a new link: ${cmd()} telegram connect`)
+    throw telegramLinkExpired()
   }
 
   resultExit = EXIT.pending
 
   return telegramPending(link, `Telegram is not linked yet. Run \`${telegramWait()}\` again to keep waiting.`)
 }
+
+const telegramLinkExpired = () =>
+  new ApiError('The link expired before Telegram was linked', 1, 'telegram_link_expired', `Get a new link: ${cmd()} telegram connect`)
 
 /** No saved link to wait on: the agent gets one first, so a wait never loops on nothing */
 const noTelegramLink = () =>
@@ -2711,21 +2806,33 @@ telegramCommand
     run(async (o: { wait?: boolean; timeout?: string }) => {
       if (o.timeout !== undefined && !o.wait) throw new UsageError('--timeout goes with --wait')
       const deadline = Date.now() + waitLimitMs(o.timeout)
+      const saved = o.wait ? await readState(pendingTelegram, telegramLinkSchema) : null
       const link = o.wait ? await savedTelegramLink('wait') : null
 
       // The wait polls the status at once, within the deadline
       if (link) return waitTelegram(link, deadline)
-      const state = await telegramState('/api/knowledge/telegram', 'GET', o.wait ? deadline : Infinity)
+      let state: TelegramState
+
+      try {
+        state = await telegramState('/api/knowledge/telegram', 'GET', o.wait ? deadline : Infinity)
+      } catch (e) {
+        if (!(e instanceof DeadlineReached)) throw e
+        // The status did not come within the wait: a wait that ran out, as with a link (exit 4)
+        resultExit = EXIT.pending
+
+        return pendingDocument(null, null, null, `The status of Telegram did not come within --timeout. Run \`${telegramWait()}\` again.`)
+      }
 
       if (state.linked) await unlink(pendingTelegram).catch(() => {})
 
-      if (o.wait && !state.linked) throw noTelegramLink()
+      // A link that expired unopened is named as such, like the end of a wait with it
+      if (o.wait && !state.linked) throw saved ? telegramLinkExpired() : noTelegramLink()
 
       return state
     }, telegramView)
   )
 
-// ── suggest: what the catalog lacks, sent to the editor on behalf of the user (giftsofprometheus GOP-194) ──
+// ── suggest: what the catalog lacks, sent to the editor on behalf of the user ──
 
 const SUGGEST_LINKS_MAX = 5
 
@@ -2895,9 +3002,27 @@ const SHARE_TITLE_MAX = 200
 
 const SHARE_QUESTION_MAX = 4000
 
+/** The answer file: a path that is wrong or too large is a bad call (exit 2), checked by its size before it is read */
+async function answerFile(file: string) {
+  const path = resolve(file)
+  const fault = (e: unknown) => z.object({ code: z.string() }).safeParse(e).data?.code ?? 'unreadable'
+
+  const info = await stat(path).catch(e => {
+    throw new UsageError(`Cannot read --file ${printable(file)}: ${fault(e)}`, 'Pass the path of an existing Markdown file, or - for stdin')
+  })
+
+  if (!info.isFile()) throw new UsageError(`--file ${printable(file)} is not a file`, 'Pass the path of a Markdown file, or - for stdin')
+
+  if (info.size > ANSWER_MAX_BYTES) throw new UsageError('The answer is larger than 5 MB')
+
+  return readFile(path, 'utf8').catch(e => {
+    throw new UsageError(`Cannot read --file ${printable(file)}: ${fault(e)}`)
+  })
+}
+
 /** The Markdown of an answer: a file, or `-` for stdin. Read as text, at most 5 MB like the service limit */
 async function answerMarkdown(file: string) {
-  const markdown = file === '-' ? await readStdin(ANSWER_MAX_BYTES) : await readFile(resolve(file), 'utf8')
+  const markdown = file === '-' ? await readStdin(ANSWER_MAX_BYTES) : await answerFile(file)
 
   if (Buffer.byteLength(markdown, 'utf8') > ANSWER_MAX_BYTES) throw new UsageError('The answer is larger than 5 MB')
 
@@ -2978,7 +3103,7 @@ function accessBody(options: AccessOptions, retry: string) {
   if (options.visibility === 'public' && !options.confirm && !options.confirmPublic)
     throw new ApiError(
       'A public page is indexed by search engines, so it needs --confirm',
-      1,
+      EXIT.person,
       'public_consent_required',
       `Tell the user that anyone can find a public page in search and ask whether to make it public; only after they agree, run ${retry} --confirm`
     )
@@ -3111,7 +3236,7 @@ share
         if (!options.confirm)
           throw new ApiError(
             'Deleting a page cannot be undone, so it needs --confirm',
-            1,
+            EXIT.person,
             'confirmation_required',
             `Ask the user whether to delete the page ${id}; only after they agree, run ${cmd()} share delete ${id} --confirm`
           )
@@ -3126,7 +3251,13 @@ program
   .command('request')
   .description('Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile')
   .argument('<path>')
-  .action(run((path: string) => request(path)))
+  .action(
+    run((path: string) => {
+      asServed = true
+
+      return request(path)
+    })
+  )
 
 const skill = program
   .command('skill')
@@ -3272,6 +3403,9 @@ function tailSource(topics: string[], explicit: string[]): TailSource | null {
 // A command the user can paste into their own terminal, where the file may be writable
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
+/** A word of the service (a slug, a recId) in a ready command: as it is when it is plain, quoted otherwise */
+const shellArg = (value: string) => (/^[A-Za-z0-9._:/@%+=,-]+$/.test(value) ? value : shellQuote(value))
+
 /**
  * Adds the user's topics to the description of the skill copy the agent loaded, so the agent reaches for it on them too.
  * Only a SKILL.md of this skill is changed; a copy that cannot be written is reported with a command for the user.
@@ -3395,6 +3529,33 @@ program.hook('preAction', (_, action) => {
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
 
+/** The output mode the arguments ask for (`--json`, `--text`, `-o`, `--output`), read without commander: the first one given */
+function outputInArgs(args: readonly string[]): OutputMode | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? ''
+
+    const value =
+      arg === '--json'
+        ? 'json'
+        : arg === '--text'
+          ? 'text'
+          : arg === '-o' || arg === '--output'
+            ? args[i + 1]
+            : arg.startsWith('--output=')
+              ? arg.slice('--output='.length)
+              : arg.startsWith('-o') && arg.length > 2
+                ? arg.slice(2)
+                : undefined
+
+    if (arg === '--') break
+    const mode = OUTPUT_MODES.find(candidate => candidate === value)
+
+    if (mode) return mode
+  }
+
+  return undefined
+}
+
 /**
  * The usage report of this run (README, «Телеметрия»): the command path, the exit code before `--no-fail` and the code of
  * the failure, the time, the names of the options given, the version, the agent and the output mode, the OS and the
@@ -3412,14 +3573,13 @@ function reportRun() {
   if (!target) return
   const called = invocation(program, args)
   // A call commander refused parsed no options: its output flag is taken from the arguments
-  const flag = called.options.includes('json') ? 'json' : called.options.includes('text') ? 'text' : undefined
-  const shown = resolvedOutput ?? resolveOutput(flag, process.env, Boolean(process.stdout.isTTY))
+  const shown = resolvedOutput ?? resolveOutput(outputInArgs(args), process.env, Boolean(process.stdout.isTTY))
 
   const report: TelemetryReport = {
     event: 'cli_command',
     command: currentCommand ?? called.command,
     exitCode: runExit,
-    ...(runExit !== EXIT.ok && runError ? { error: runError } : {}),
+    ...(runExit !== EXIT.ok && runError ? { error: telemetryError(runError) } : {}),
     durationMs: Math.round(finishedMs ?? performance.now()),
     options: called.options,
     version,
@@ -3461,6 +3621,8 @@ let unreported = false
 // before the exit: it is a detached process, so the exit does not wait for it
 process.on('SIGINT', () => {
   runExit = EXIT.interrupted
+
+  for (const lock of heldLocks) rmSync(lock, { force: true })
   finishedMs ??= performance.now()
 
   if (!unreported) reportRun()
@@ -3477,11 +3639,31 @@ program
   })
   .catch(e => {
     finishedMs ??= performance.now()
-    const thrown = z.object({ code: z.string() }).safeParse(e)
+    const thrown = z.object({ code: z.string(), exitCode: z.number().optional() }).safeParse(e)
     const thrownCode = thrown.success ? thrown.data.code : ''
 
-    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') {
+    // Help asked for (`--help`, `help`) and the version are answers; a group called without its command is a bad call
+    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.version' || (thrownCode === 'commander.help' && thrown.data?.exitCode === 0)) {
       unreported = true
+
+      return
+    }
+
+    if (thrownCode === 'commander.help') {
+      runError = USAGE_CODE
+      const group = invocation(program, process.argv.slice(2)).command
+      const parent = group ? group.split(' ').reduce<Command | undefined>((at, name) => at?.commands.find(c => c.name() === name), program) : program
+      const names = (parent?.commands ?? []).map(c => c.name()).filter(name => name !== 'help')
+
+      // A person already read the usage commander printed
+      if (jsonMode())
+        printError({
+          message: `${group || 'giftsofprometheus'} needs a command: ${names.join(', ')}`,
+          status: EXIT.usage,
+          code: USAGE_CODE,
+          nextStep: `Run ${cmd()}${group ? ` ${group}` : ''} --help for the commands and their options`,
+        })
+      exit(EXIT.usage)
 
       return
     }

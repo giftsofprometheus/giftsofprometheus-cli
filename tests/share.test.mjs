@@ -116,7 +116,7 @@ test('share commands call the account API with the answer, the access mode and t
     const count0 = requests.length
     const unconfirmed = await cli(['share', 'delete', page.id])
     assert.equal(unconfirmed.code, 3, 'a person agrees first')
-    assert.equal(unconfirmed.data.error.code, 'confirmation_required')
+    assert.deepEqual([unconfirmed.data.error.code, unconfirmed.data.error.status], ['confirmation_required', 3], 'status is the exit code')
     assert.equal(requests.length, count0, 'nothing is deleted without --confirm')
 
     await cli(['share', 'delete', page.id, '--confirm'])

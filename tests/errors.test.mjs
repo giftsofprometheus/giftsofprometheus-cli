@@ -107,7 +107,6 @@ test('does not repeat a service error and passes its code and next step on', asy
         status: 503,
         code: 'passages_unavailable',
         nextStep: 'Используйте giftsofprometheus talks search',
-        feedback: "giftsofprometheus feedback --command 'talks get' -- '<what went wrong and what you expected>'",
       },
     })
 

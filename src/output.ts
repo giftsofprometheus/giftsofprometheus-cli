@@ -25,7 +25,8 @@ const AGENT_VARIABLES: ReadonlyArray<readonly [string, string]> = [
 
 type Env = Record<string, string | undefined>
 
-const set = (value: string | undefined) => value !== undefined && value !== '' && value !== '0' && value.toLowerCase() !== 'false'
+/** A variable that is on: set, and neither empty, 0 nor false */
+export const set = (value: string | undefined) => value !== undefined && value !== '' && value !== '0' && value.toLowerCase() !== 'false'
 
 export type DetectedAgent = { agent: boolean; name?: string; source?: string }
 

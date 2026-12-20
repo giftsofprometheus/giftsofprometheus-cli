@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,10 +15,14 @@ const MEMBER = '00000000-0000-4000-8000-0000000000b2'
 
 const OTHER = '00000000-0000-4000-8000-0000000000c3'
 
+const SECOND = '00000000-0000-4000-8000-0000000000d4'
+
 const talk = { id: 1, slug: 'one', title: 'One', speakers: [], topics: [] }
 
 test('a talk found as a guest is read and saved after sign-in: the guest recId goes, the refusal of any other stays', async () => {
   const requests = []
+  // The recIds the next guest searches get, in turn
+  const guestIds = [GUEST]
 
   // As the service: a list a guest got belongs to no account, so a signed-in call with its recId is refused
   const server = createServer((request, response) => {
@@ -37,7 +41,8 @@ test('a talk found as a guest is read and saved after sign-in: the guest recId g
         response.end(JSON.stringify({ error: 'The recId is not of a list of this account', code: 'unknown_recommendation' }))
       }
 
-      if (url.pathname === '/api/knowledge/talks') response.end(JSON.stringify({ items: [talk], recId: member ? MEMBER : GUEST, page: 1, totalPages: 1 }))
+      if (url.pathname === '/api/knowledge/talks')
+        response.end(JSON.stringify({ items: [talk], recId: member ? MEMBER : (guestIds.shift() ?? GUEST), page: 1, totalPages: 1 }))
       else if (url.pathname === '/api/knowledge/talks/one') response.end(JSON.stringify(talk))
       else if (member && recId !== null && recId !== MEMBER) refuse()
       else if (url.pathname === '/api/knowledge/talks/one/content') response.end(JSON.stringify({ slug: 'one', transcript: [{ startMs: 0, text: 'a' }] }))
@@ -76,10 +81,12 @@ test('a talk found as a guest is read and saved after sign-in: the guest recId g
     })
 
   try {
-    // A guest finds the talk
-    const found = await cli(['talks', 'search', 'agents'])
+    // A guest finds the talk; searches run at once keep each other's recId
+    guestIds.push(SECOND)
+    const [found] = await Promise.all([cli(['talks', 'search', 'agents']), cli(['talks', 'search', 'memory'])])
     assert.equal(found.code, 0, found.stderr)
-    assert.equal(JSON.parse(found.stdout).recId, GUEST)
+    assert.ok([GUEST, SECOND].includes(JSON.parse(found.stdout).recId))
+    assert.deepEqual(JSON.parse(await readFile(join(config, 'giftsofprometheus', 'guest-lists.json'), 'utf8')).ids.sort(), [GUEST, SECOND].sort())
 
     // Then signs in and opens it with the recId of that list, as the skill says
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })

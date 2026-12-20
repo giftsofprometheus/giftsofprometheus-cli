@@ -94,6 +94,15 @@ test('the texts carry no development context', async () => {
   const skill = await readFile(new URL('../skills/giftsofprometheus/SKILL.md', import.meta.url), 'utf8')
 
   for (const text of [skill, ...topics.map(topic => topic.body)]) assert.doesNotMatch(text, /GOP-\d|ADR|\.memory-bank|benchmark|\beval/i)
+
+  // The published package: the README, the whole CHANGELOG and the built code with its comments name no task or decision
+  const dist = new URL('../dist/', import.meta.url)
+  const built = await Promise.all((await readdir(dist)).filter(file => file.endsWith('.js')).map(file => readFile(new URL(file, dist), 'utf8')))
+
+  for (const file of ['../README.md', '../CHANGELOG.md'])
+    assert.doesNotMatch(await readFile(new URL(file, import.meta.url), 'utf8'), /GOP-\d|ADR-\d|\.memory-bank/, file)
+
+  for (const code of built) assert.doesNotMatch(code, /GOP-\d|ADR-\d|\.memory-bank/)
 })
 
 test('blocks of the other surface and markers are dropped; a broken file is refused', () => {
