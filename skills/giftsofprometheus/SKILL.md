@@ -28,12 +28,12 @@ Then run `giftsofprometheus doctor`:
 
 Do not stop the task to send the user to the terminal. When a command needs an account (passage search, transcripts, favorites, profile, feed, inbox, `onboarding finish`) or fails with status 401: if the user asked for this action, sign in right away; if you chose the command yourself, offer the sign-in in one line first and sign in after they agree.
 
-1. Run `giftsofprometheus login --start`. It returns `verificationUrl`, `userCode` and `nextStep` at once, tries to open the browser and exits with code 3: a person acts next.
+1. Run `giftsofprometheus login --start` (a plain `login` does the same when you run it). It returns `url`, `code`, `expiresAt` and `nextStep` at once, tries to open the browser and exits with code 3: a person acts next. Running it again while the code lives returns the same link and code, so the user never gets a code that no longer works; if they already confirmed it, it signs in and returns `{"signedIn":true}` with exit 0.
 2. Tell the user in one message to open the link and confirm the code, and end your turn: many chats show your text only then, and the user cannot confirm a code they have not seen.
-3. When they reply, run `giftsofprometheus login --wait`. It returns `{"signedIn":true}` after the confirmation and waits up to `expiresIn` seconds, so give the command a long timeout.
+3. When they reply, run `giftsofprometheus login --wait`. It returns `{"signedIn":true}` after the confirmation. One wait lasts at most 90 seconds (`--timeout <seconds>` sets it): if the user has not confirmed by then, it exits with code 4 and the same `url` and `code`; run `login --wait` again, or give them the link once more if they lost it. Give the command a tool timeout above `--timeout` (two minutes for the default 90 seconds), or pass a smaller `--timeout` when your tool timeout is shorter.
 4. Repeat the command that needed the account and continue.
 
-If `login --wait` ends without the confirmation (a code lives 15 minutes), tell the user once that the sign-in did not complete and continue without the account. Do not start another login unless they ask.
+If `login --wait` fails with code `login_expired` (a code lives 15 minutes) or `login_denied`, tell the user once that the sign-in did not complete and continue without the account. Do not start another login unless they ask.
 
 One exception: when the user is not signed in and asks a question about talks, do not start with sign-in. Answer first from `talks search` and `talks get`, then offer in one line to sign in for quotes from transcripts and a deeper answer. Sign in when they agree.
 
@@ -110,13 +110,13 @@ The project's bot sends project news and the weekly letter to Telegram. The user
 
 ```bash
 giftsofprometheus telegram status          # linked or not, and its mailings
-giftsofprometheus telegram connect         # a one-time link for 15 minutes; a new link replaces the previous unused one
-giftsofprometheus telegram status --wait   # waits until the user pressed Start (up to 15 minutes)
+giftsofprometheus telegram connect         # a one-time link for 15 minutes (exit 3); a repeat returns the same link while it lives
+giftsofprometheus telegram status --wait   # waits until the user pressed Start, at most 90 seconds (exit 4 when not yet)
 ```
 
 - Offer it only when the user asks about mailings, news of the project or Telegram, or as a channel in Onboarding step 7. Do not suggest it otherwise.
 - Run `telegram status` first; if Telegram is linked, say so instead of making a link.
-- Give the link to the user in one line: open it in Telegram and press Start; linking turns on both mailings in Telegram. Then run `telegram status --wait`, or `telegram status` once the user says they pressed it.
+- Give the link to the user in one line: open it in Telegram and press Start; linking turns on both mailings in Telegram. End your turn; when the user replies, run `telegram status --wait`. Exit code 4 means they have not pressed it yet: run it again or ask them. Code `telegram_link_missing` means there is no link to wait on: run `telegram connect` first. As with sign-in, give `--wait` a tool timeout above its `--timeout`.
 - Switching mailings off and unlinking are done in the bot or on https://giftsofprometheus.com/account, not by you.
 
 ## Suggest to the editor
@@ -242,7 +242,7 @@ The CLI repeats a request twice by itself after a connection failure or a 502, 5
 <!-- commands:start -->
 All commands of this CLI version. `giftsofprometheus commands` prints them with every option, its type and default, examples and the exit codes.
 
-- `login [--start] [--wait]`: Authorize this CLI in a browser.
+- `login [--start] [--wait] [--timeout <seconds>]`: Authorize this CLI in a browser.
 - `logout`: Revoke this CLI session.
 - `whoami`: Show the current account. Requires sign-in.
 - `doctor`: Check configuration, server and authorization.
@@ -268,8 +268,8 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `inbox unsubscribe [--mailing <name>]`: Turn the agent inbox off. Requires sign-in.
 - `mailings`: Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram. Requires sign-in.
 - `mailings set <mailing> <state> [--channel <channel>]`: Turn a mailing on or off by email or in the agent inbox (Telegram: telegram connect). Requires sign-in.
-- `telegram connect [--wait]`: Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a new link replaces the previous unused one. Requires sign-in.
-- `telegram status [--wait]`: Whether Telegram is linked, and its mailings. Requires sign-in.
+- `telegram connect [--wait] [--timeout <seconds>]`: Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a repeat returns the same link while it lives, so the user never gets one that no longer works. Requires sign-in.
+- `telegram status [--wait] [--timeout <seconds>]`: Whether Telegram is linked, and its mailings. Requires sign-in.
 - `suggest <text...> [--link <url>…] [--query <query>]`: Send the catalog editor what the user misses: a task, topic or question without talks, and links to talks worth adding. The editor reads every request; at most 5 a day. Requires sign-in.
 - `feed`: Get personalized recommendations. Requires sign-in.
 - `share create --title <title> --question <question> --file <path>`: Upload an answer as a private draft; prints the preview link that only the signed-in user can open. Requires sign-in.

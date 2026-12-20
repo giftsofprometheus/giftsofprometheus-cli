@@ -7,6 +7,7 @@ Instructions for AI coding agents working in this repository.
 - `src/index.ts`: the CLI (commander). Responses from the service are validated with zod before use.
 - `src/output.ts`: the output mode (JSON or text) and the agent detection.
 - `src/exit.ts`: the exit codes and the table of error codes that gives them.
+- `src/wait.ts`: waiting for a person (`login`, `telegram connect`/`status --wait`): the pending request is kept next to the credentials (`login.json`, `telegram.json`) and reused while it lives, one wait is bounded (`--timeout`, 90 seconds by default) and ends with exit 4 and the same `{status:"pending", url, code, expiresAt, nextStep}` the start gave with exit 3, `slow_down` of RFC 8628 makes the interval longer for the next polls.
 - `src/manifest.ts`: the manifest of `commands`, built from the commander tree, and `COMMAND_META`: what commander does not know about a command (whether it needs sign-in, examples, the Russian line of the README table, stdin).
 - `tools/commands-docs/sync.ts` (`pnpm commands:docs`): writes the README commands table and the `## Commands` section of SKILL.md between the `<!-- commands:start -->` and `<!-- commands:end -->` markers from the manifest of the build. `tests/manifest.test.mjs` fails when they are out of date.
 - `skills/giftsofprometheus/SKILL.md`: the agent skill. It ships in the npm package, prints with `giftsofprometheus skill` and installs with `npx skills add`.

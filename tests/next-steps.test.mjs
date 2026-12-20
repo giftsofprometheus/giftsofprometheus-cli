@@ -128,7 +128,7 @@ test('login --start tells the agent to show the link and the code and end the tu
     assert.equal(prompt.userCode, 'ABCD-1234')
     assert.equal(
       prompt.nextStep,
-      'Give the user verificationUrl and userCode in one message and end your turn, so they see them. When they reply, run `giftsofprometheus --json login --wait` (it waits for the confirmation), then repeat the command that needed the account.'
+      'Give the user url and code in one message and end your turn, so they see them. When they reply, run `giftsofprometheus --json login --wait` (it waits for the confirmation), then repeat the command that needed the account.'
     )
 
     const text = await h.cli(['login', '--start'])

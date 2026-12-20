@@ -45,6 +45,8 @@ test('CLI validates credentials and business responses while preserving raw JSON
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
           // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
           GOP_OUTPUT: 'text',
+          // A person runs these, also when the tests run under an agent
+          GOP_AGENT: '0',
         },
         timeout: 5000,
       })
@@ -136,6 +138,8 @@ test('ask and catalog search send the saved session and validate options before 
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
           // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
           GOP_OUTPUT: 'text',
+          // A person runs these, also when the tests run under an agent
+          GOP_AGENT: '0',
         },
         timeout: 5000,
       })

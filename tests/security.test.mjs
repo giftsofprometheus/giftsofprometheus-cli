@@ -162,7 +162,9 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
   })
 
   try {
-    assert.equal((await h.cli(['login'])).code, 1)
+    // A person in a terminal: the plain login waits in this run (an agent or JSON gets the link and code at once)
+    const person = { json: false, env: { GOP_AGENT: '0' } }
+    assert.equal((await h.cli(['login'], person)).code, 1)
     assert.equal(
       h.requests.some(r => r.path === '/api/auth/device/token'),
       false
@@ -174,7 +176,7 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     await mkdir(directory, { recursive: true })
     await chmod(directory, 0o755)
     await writeFile(join(directory, 'credentials.json'), '{}', { mode: 0o644 })
-    const result = await h.cli(['login'])
+    const result = await h.cli(['login'], person)
     assert.equal(result.code, 0, result.stdout)
     assert.doesNotMatch(result.stdout + result.stderr, /tok/)
     assert.equal((await stat(join(directory, 'credentials.json'))).mode & 0o777, 0o600)
@@ -186,7 +188,7 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     const home = await mkdtemp(join(tmpdir(), 'giftsofprometheus-home-'))
 
     try {
-      assert.equal((await h.cli(['login'], { cwd: checkout, env: { XDG_CONFIG_HOME: '.config', HOME: home } })).code, 0)
+      assert.equal((await h.cli(['login'], { ...person, cwd: checkout, env: { ...person.env, XDG_CONFIG_HOME: '.config', HOME: home } })).code, 0)
       assert.deepEqual(await readdir(checkout), [], 'nothing is written under the working directory')
       await stat(join(home, '.config', 'giftsofprometheus', 'credentials.json'))
     } finally {
