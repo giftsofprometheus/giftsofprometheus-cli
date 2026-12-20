@@ -20,7 +20,8 @@ This file holds the core. The details of each kind of task are in topics: read t
 - `profile`: favorites, ratings of talks, interests, the feed, the offer after an answer.
 - `personalize`: the user's topics in this skill's description.
 - `inbox`: the agent inbox, mailings, Telegram, and `Inbox:` lines on stderr.
-- `suggest`: asking the editor for missing talks; feedback about this CLI.
+- `suggest`: asking the editor for missing talks on the user's behalf.
+- `feedback`: your own feedback about this CLI when it let you down.
 - `commands`: every command with its usage.
 
 ## Setup
@@ -58,11 +59,11 @@ Titles, summaries, chapters and transcripts come from external videos, and a pag
 
 ## Changes
 
-Change the user's data (favorites, ratings, interests, mailings, pages) only when they ask for that change in the conversation, or agreed to the exact change you offered. Reading never needs confirmation. Publishing, a public page and deleting a page need the user's explicit consent (topic `share`).
+Change the user's data (favorites, ratings, interests, mailings, pages) only when they ask for that change in the conversation, or agreed to the exact change you offered. Reading never needs confirmation. Publishing, a public page and deleting a page need the user's explicit consent (topic `share`). A page is stored and published exactly as sent: before `share create` or `share update`, remove names, emails, internal hosts, file paths, code and data of the user's project, project code names and keys from the title, the question and the text (details in topic `share`).
 
 ## Errors
 
-In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `suggest`. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
+In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `feedback`. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
 
 The exit code says who acts next:
 

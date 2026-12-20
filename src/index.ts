@@ -14,7 +14,7 @@ import { printable } from './render.js'
 import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
 import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { living, pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
-import { parseLines, parseTopic, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
+import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
@@ -2691,7 +2691,7 @@ async function readTopic(name: string, lines?: string) {
   const topics = await cliTopics()
   const topic = topics.find(item => item.name === name.trim().toLowerCase())
 
-  if (!topic) throw new UsageError(`Unknown topic "${name}". Topics: ${topics.map(item => item.name).join(', ')}`, `${context.launcher} skill topics`)
+  if (!topic) throw new UsageError(`Unknown topic "${name}". Topics: ${topics.map(item => item.name).join(', ')}`, `${cmd()} skill topics`)
   const range = lines === undefined ? null : parseLines(lines)
 
   if (lines !== undefined && !range) throw new UsageError('--lines takes <from>:<to>, for example 10:40, 10: or :40')
@@ -2723,15 +2723,17 @@ skill
 
 skill
   .command('search')
-  .description('Find the topics of the skill and their lines that hold every word of the query')
+  .description('Find the topics of the skill and their lines in which every word of the query starts a word; else the lines with the most of them')
   .argument('<words...>')
   .action(
     run(
       async (query: string[]) => {
         const topics = (await cliTopics()).map(topic => ({ name: topic.name, summary: topic.summary, text: renderTopic(topic, 'cli') }))
-        const joined = query.join(' ')
+        const joined = query.join(' ').trim()
 
-        return { query: joined, topics: searchTopics(topics, joined) }
+        if (!topicQueryWords(joined).length) throw new UsageError('skill search needs a word of two or more letters', `${cmd()} skill topics`)
+
+        return { query: joined, ...searchTopics(topics, joined) }
       },
       view(text.skillSearchSchema, value => text.skillSearch(context, value))
     )

@@ -484,15 +484,18 @@ export const skillTopic = (value: z.infer<typeof skillTopicSchema>) => value.tex
 
 export const skillSearchSchema = z.object({
   query: z.string(),
+  partial: z.boolean(),
   topics: z.array(z.object({ name: z.string(), summary: z.string(), lines: z.array(z.object({ line: z.number(), text: z.string() })) })),
 })
 
 export function skillSearch(context: Context, value: z.infer<typeof skillSearchSchema>) {
-  if (!value.topics.length) return `No topic mentions "${value.query}". List them: ${context.launcher} skill topics`
+  if (!value.topics.length) return `No topic mentions "${printable(value.query)}". List them: ${context.launcher} skill topics`
 
   const found = value.topics.map(topic => [`${topic.name}: ${topic.summary}`, ...topic.lines.map(line => `  ${line.line}: ${line.text}`)].join('\n'))
 
-  return `${found.join('\n\n')}\n\nRead one: ${context.launcher} skill read <topic> [--lines <from>:<to>]`
+  const head = value.partial ? `No line holds every word of "${printable(value.query)}"; the lines with the most of them:\n\n` : ''
+
+  return `${head}${found.join('\n\n')}\n\nRead one: ${context.launcher} skill read <topic> [--lines <from>:<to>]`
 }
 
 export const skillUpdateSchema = z.object({

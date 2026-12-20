@@ -23,8 +23,8 @@ These rules apply to every answer built on the catalog. Read them before your fi
 - A link to a talk is its `url`: the page on giftsofprometheus.com, with the `recId` of the list when it has one. Give it as it is; not the slug, the `contentUrl` or the video address (`publication.url`). An older service may send no `url`: then link `https://giftsofprometheus.com/talks/<slug>`.
 <!-- /cli -->
 <!-- mcp -->
-- Every passage, transcript paragraph and talk card ends with a "Cite:" line: a Markdown link to the talk's page at that moment. Put that link next to the claim. When the cited words start later than the paragraph, keep the link and change only the value of `t` to the second where they start.
-- A link to a talk as a whole is the page link of its card. Not the video address.
+- Every found passage and every transcript paragraph is followed by a "Cite:" line: a Markdown link to the talk's page at that moment, with the title, the speakers and the time. Put that link next to the claim. When the cited words start later than the paragraph, keep the link and change only the value of `t` to the second where they start.
+- A talk card has no "Cite:" line: it ends with "Talk page:", the link to the talk as a whole. Give that link for a talk, not the video address. A claim about what a speaker said needs the "Cite:" link of the passage or paragraph you read.
 <!-- /mcp -->
 - Link text is words: the talk title, the speaker or the claim. A timecode alone is not link text.
 
@@ -35,7 +35,7 @@ These rules apply to every answer built on the catalog. Read them before your fi
 - That data is `organization` and `jobTitle` of each speaker (`null` when unknown).
 <!-- /cli -->
 <!-- mcp -->
-- That data is the company in brackets after the speaker's name, in the "Speakers" line and in "Cite:" lines.
+- That data is the "Speakers" line of a talk card, `Name — Job title, Company` for each speaker, and the company in brackets after the speaker's name in "Cite:" lines. A speaker without a company there has none known.
 <!-- /mcp -->
 - In a talk with several speakers, attribute a claim to a person only when the transcript makes clear who says it; otherwise attribute it to the talk.
 - A company named in a title or a summary may be a customer or the subject of the talk, not the speaker's employer.

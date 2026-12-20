@@ -52,6 +52,6 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `skill update [--force]`: Replace installed copies of the skill that are older than this CLI; a custom description is kept.
 - `skill topics`: List the topics of the skill: the details of each kind of task, read one with skill read.
 - `skill read <topic> [--lines <from:to>]`: Read one topic of the skill, or the lines of it given by --lines.
-- `skill search <words...>`: Find the topics of the skill and their lines that hold every word of the query.
+- `skill search <words...>`: Find the topics of the skill and their lines in which every word of the query starts a word; else the lines with the most of them.
 - `skill personalize --file <path> [--reading <answer>]`: Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed. Requires sign-in.
 <!-- commands:end -->

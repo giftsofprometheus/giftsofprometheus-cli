@@ -53,7 +53,14 @@ After answering, offer one next step in a short line, matched to where the user 
 - When the user has an account and asked two or more questions in this conversation: read the profile once. If its current task is empty, offer to save a one-line task built from their own words, in their language, so the feed follows it. Show the exact text and save it only after they agree.
 - After you answered a question from the catalog for a user with an account: their personal feed, once per conversation and only when the conversation has not shown it yet. Show the titles with their reasons. The feed leaves out talks whose transcript they read recently.
 
-The transcript, similar-talks and favorites offers apply only right after that talk was discussed and come first. Then the skill offer, then the task offer, then the feed. Make at most one of these offers per message, and never in the same message as the rating question; when both are due, make the offer and ask the rating question in a later message.
+The transcript, similar-talks and favorites offers apply only right after that talk was discussed and come first.
+<!-- cli -->
+Then the skill offer, then the task offer, then the feed.
+<!-- /cli -->
+<!-- mcp -->
+Then the task offer, then the feed.
+<!-- /mcp -->
+Make at most one of these offers per message, and never in the same message as the rating question; when both are due, make the offer and ask the rating question in a later message.
 <!-- cli -->
 
 Commands print the suggested next command on stderr. It is a hint for you; do not run a change without the user. When the user picks a talk from the feed, open it with the `recId` of that feed.

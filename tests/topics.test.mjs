@@ -43,6 +43,8 @@ test('the core of the skill stays short and keeps the answer rules in brief', as
   assert.ok(Buffer.byteLength(skill) < 12_000, `SKILL.md is ${Buffer.byteLength(skill)} bytes`)
   assert.match(skill, /Not from the talks:/)
   assert.match(skill, /link to that moment next to each claim/)
+  // The page is stored as sent: what to leave out is in the core, not only in topic share
+  assert.match(skill, /before `share create` or `share update`, remove names, emails, internal hosts, file paths/)
 })
 
 test('a CLI view names no MCP tool and an MCP view no CLI command', () => {
@@ -53,8 +55,17 @@ test('a CLI view names no MCP tool and an MCP view no CLI command', () => {
     const mcp = renderTopic(topic, 'mcp')
 
     assert.doesNotMatch(mcp, /giftsofprometheus [a-z]|`--[a-z]|stderr|exit code|`(ask|talks [a-z]+|share [a-z]+|profile [a-z]+)`/, `${topic.name} for MCP`)
-    assert.doesNotMatch(mcp, /<!--/, `${topic.name}: no markers left`)
+    // Nothing that exists only in the CLI: its feedback, the skill and its personal topics, the command reference
+    assert.doesNotMatch(
+      `${topic.summary}\n${mcp}`,
+      /feedback about|own feedback|skill offer|personaliz|this skill|this CLI|topic `(sign-in|personalize|commands|feedback)`/i,
+      `${topic.name} for MCP`
+    )
   }
+})
+
+test('no rendering of any topic for any surface keeps a comment marker', () => {
+  for (const topic of topics) for (const surface of ['cli', 'mcp']) assert.doesNotMatch(renderTopic(topic, surface), /<!--/, `${topic.name} for ${surface}`)
 })
 
 test('the answer rules reach both surfaces', () => {
@@ -71,6 +82,9 @@ test('the answer rules reach both surfaces', () => {
   }
 
   assert.match(renderTopic(answer, 'mcp'), /"Cite:" line/)
+  // What MCP returns: a card ends with "Talk page:", passages and paragraphs carry "Cite:", Speakers is "Name — Job title, Company"
+  assert.match(renderTopic(answer, 'mcp'), /A talk card has no "Cite:" line: it ends with "Talk page:"/)
+  assert.match(renderTopic(answer, 'mcp'), /`Name — Job title, Company`/)
   assert.match(renderTopic(answer, 'cli'), /passage `url` from `ask`/)
 })
 
@@ -91,6 +105,15 @@ test('blocks of the other surface and markers are dropped; a broken file is refu
   assert.throws(() => parseTopic('y.md', '---\nname: y\nsummary: Y.\nsurfaces: cli\n---\n<!-- cli -->\nopen\n'), /not closed/)
   assert.throws(() => parseTopic('z.md', '---\nname: z\nsummary: Z.\nsurfaces: web\n---\ntext\n'), /surfaces/)
   assert.throws(() => parseTopic('w.md', 'no frontmatter'), /frontmatter/)
+  assert.throws(
+    () => parseTopic('v.md', '---\nname: v\nsummary: V.\nsurfaces: cli\n---\n- item\n  <!-- mcp -->\n  only mcp\n  <!-- /mcp -->\n'),
+    /alone on its line/
+  )
+  // Other comments are kept, so a stray one is caught by the test of every rendering
+  assert.equal(
+    renderTopic(parseTopic('u.md', '---\nname: u\nsummary: U.\nsurfaces: cli\n---\n<!-- commands:start -->\nx\n<!-- commands:end -->\n<!-- note -->\n'), 'cli'),
+    'x\n<!-- note -->'
+  )
 })
 
 test('line ranges and search', () => {
@@ -111,16 +134,20 @@ test('line ranges and search', () => {
     'Alpha  BETA'
   )
 
-  assert.deepEqual(found, [
-    { name: 'two', summary: 'Alpha and beta.', lines: [] },
-    { name: 'one', summary: 'First.', lines: [{ line: 1, text: 'alpha beta' }] },
-  ])
-  assert.deepEqual(
-    searchTopics([{ name: 'one', summary: 'S.', text: 'alpha\nbeta' }], 'alpha beta').at(0)?.lines.length,
-    2,
-    'without a line of every word, lines of the most words'
-  )
-  assert.deepEqual(searchTopics([{ name: 'one', summary: 'S.', text: 'alpha' }], 'zeta'), [])
+  assert.deepEqual(found, {
+    partial: false,
+    topics: [
+      { name: 'two', summary: 'Alpha and beta.', lines: [] },
+      { name: 'one', summary: 'First.', lines: [{ line: 1, text: 'alpha beta' }] },
+    ],
+  })
+  const partial = searchTopics([{ name: 'one', summary: 'S.', text: 'alpha\nbeta' }], 'alpha beta')
+
+  assert.equal(partial.partial, true, 'without a line of every word, lines of the most words, marked')
+  assert.equal(partial.topics[0]?.lines.length, 2)
+  assert.deepEqual(searchTopics([{ name: 'one', summary: 'S.', text: 'alpha' }], 'zeta'), { partial: false, topics: [] })
+  // A word matches the start of a word: «ask» finds «asks», not «task»
+  assert.deepEqual(searchTopics([{ name: 'one', summary: 'S.', text: 'the task\nit asks' }], 'ask').topics[0]?.lines, [{ line: 2, text: 'it asks' }])
 })
 
 test('skill topics, skill read and skill search', () => {
@@ -167,5 +194,14 @@ test('skill topics, skill read and skill search', () => {
 
   assert.ok(shown.startsWith(line.text.replace(/…$/, '')), 'search gives the line numbers of read')
   assert.deepEqual(JSON.parse(run(['--json', 'skill', 'search', 'zzzqqq']).stdout).topics, [])
+
+  for (const query of ['   ', 'a']) {
+    const empty = run(['--json', 'skill', 'search', query])
+
+    assert.equal(empty.status, 2, `skill search '${query}'`)
+    assert.equal(JSON.parse(empty.stderr).error.code, 'invalid_usage')
+  }
+
+  assert.match(run(['--text', 'skill', 'search', 'zzzqqq', 'answer']).stdout, /^No line holds every word of "zzzqqq answer"/)
   assert.match(run(['--text', 'skill', 'search', 'zzzqqq']).stdout, /No topic mentions/)
 })

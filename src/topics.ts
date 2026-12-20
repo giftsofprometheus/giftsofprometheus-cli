@@ -50,7 +50,11 @@ const OPEN = /^<!-- (cli|mcp) -->$/
 
 const CLOSE = /^<!-- \/(cli|mcp) -->$/
 
-const COMMENT = /^<!--.*-->$/
+// The markers of the generated command reference; they are dropped from what an agent reads
+const GENERATED = /^<!-- [a-z]+:(start|end) -->$/
+
+// Anything that looks like a surface marker but is not one alone on its line would let text of the other surface through
+const LOOKS_LIKE_MARKER = /<!--\s*\/?\s*(cli|mcp)\s*-->/
 
 function checkBlocks(file: string, body: string) {
   let open: string | null = null
@@ -58,6 +62,9 @@ function checkBlocks(file: string, body: string) {
   for (const [index, line] of body.split('\n').entries()) {
     const opened = line.match(OPEN)?.[1]
     const closed = line.match(CLOSE)?.[1]
+
+    if (!opened && !closed && LOOKS_LIKE_MARKER.test(line))
+      throw new Error(`${file}:${index + 1}: a surface marker must stand alone on its line, without indent`)
 
     if (opened) {
       if (open) throw new Error(`${file}:${index + 1}: <!-- ${opened} --> inside an open <!-- ${open} --> block`)
@@ -71,7 +78,7 @@ function checkBlocks(file: string, body: string) {
   if (open) throw new Error(`${file}: <!-- ${open} --> is not closed`)
 }
 
-/** The text of a topic for one surface: blocks of the other surface and every marker comment are dropped */
+/** The text of a topic for one surface: blocks of the other surface, the surface markers and the markers of generated parts are dropped */
 export function renderTopic(topic: Topic, surface: Surface): string {
   const kept: string[] = []
   let block: string | null = null
@@ -89,7 +96,7 @@ export function renderTopic(topic: Topic, surface: Surface): string {
       continue
     }
 
-    if (COMMENT.test(line) || (block !== null && block !== surface)) continue
+    if (GENERATED.test(line) || (block !== null && block !== surface)) continue
     kept.push(line)
   }
 
@@ -126,52 +133,57 @@ export function sliceLines(text: string, range: LineRange | null): { from: numbe
 
 export type Found = { name: string; summary: string; lines: Array<{ line: number; text: string }> }
 
+export type Search = { partial: boolean; topics: Found[] }
+
 const LINES_PER_TOPIC = 8
 
 const LINE_CHARS = 240
 
-const words = (query: string) => [
-  ...new Set(
-    query
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}_-]+/u)
-      .filter(word => word.length > 1)
-  ),
-]
+const tokens = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}_-]+/u)
+
+/** The words of a query an agent can search by: two characters or more, each once */
+export const queryWords = (query: string) => [...new Set(tokens(query).filter(word => word.length > 1))]
+
+/** How many of the words start a word of the text: «ask» finds «asks», not «task» */
+const hits = (text: string, wanted: string[]) => {
+  const words = tokens(text)
+
+  return wanted.filter(word => words.some(token => token.startsWith(word))).length
+}
 
 /**
- * Topics with the lines that hold every word of the query, ignoring case; a topic whose name or summary holds them comes
- * first. When no line holds every word, the lines with the most of them. Line numbers are those of the rendered topic.
+ * Topics with the lines in which every word of the query starts a word, ignoring case; a topic whose name or summary holds
+ * them comes first. When no line holds every word, the lines with the most of them, and `partial` says so. Line numbers
+ * are those of the rendered topic.
  */
-export function searchTopics(topics: Array<{ name: string; summary: string; text: string }>, query: string): Found[] {
-  const wanted = words(query)
+export function searchTopics(topics: Array<{ name: string; summary: string; text: string }>, query: string): Search {
+  const wanted = queryWords(query)
 
-  if (!wanted.length) return []
+  if (!wanted.length) return { partial: false, topics: [] }
 
   const scored = topics.map(topic => ({
     topic,
-    head: wanted.every(word => `${topic.name} ${topic.summary}`.toLowerCase().includes(word)),
+    head: hits(`${topic.name} ${topic.summary}`, wanted) === wanted.length,
     lines: topic.text.split('\n').flatMap((text, index) => {
-      const lower = text.toLowerCase()
-      const hits = wanted.filter(word => lower.includes(word)).length
+      const count = hits(text, wanted)
 
-      return hits ? [{ line: index + 1, text, hits }] : []
+      return count ? [{ line: index + 1, text, count }] : []
     }),
   }))
 
-  const best = Math.max(0, ...scored.flatMap(entry => entry.lines.map(line => line.hits)))
-  // Every word in one line when some line has them all, else as many words as any line has
-  const needed = best === wanted.length ? wanted.length : best
+  const best = Math.max(0, ...scored.flatMap(entry => entry.lines.map(line => line.count)))
 
-  return scored
-    .map(entry => ({ ...entry, lines: entry.lines.filter(line => line.hits === needed) }))
-    .filter(entry => entry.head || entry.lines.length)
+  const kept = scored.map(entry => ({ ...entry, lines: entry.lines.filter(line => line.count === best) })).filter(entry => entry.head || entry.lines.length)
+
+  const found = kept
     .sort((a, b) => Number(b.head) - Number(a.head) || b.lines.length - a.lines.length || a.topic.name.localeCompare(b.topic.name))
     .map(entry => ({
       name: entry.topic.name,
       summary: entry.topic.summary,
       lines: entry.lines.slice(0, LINES_PER_TOPIC).map(line => ({ line: line.line, text: clip(line.text.trim()) })),
     }))
+
+  return { partial: found.length > 0 && best < wanted.length && !kept.some(entry => entry.head), topics: found }
 }
 
 const clip = (text: string) => (text.length > LINE_CHARS ? `${text.slice(0, LINE_CHARS - 1)}…` : text)

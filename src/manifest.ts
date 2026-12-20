@@ -187,7 +187,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       examples: ['skill read answer', 'skill read share --lines 20:40'],
       readme: 'Прочитать тему skill целиком или строки `--lines`',
     },
-    'skill search': { signIn: 'none', examples: ["skill search 'public page'"], readme: 'Найти темы skill и строки со всеми словами запроса' },
+    'skill search': { signIn: 'none', examples: ["skill search 'public page'"], readme: 'Найти темы skill и строки со словами запроса' },
     'skill update': { signIn: 'none', examples: ['skill update', 'skill update --force'], readme: 'Обновить установленные копии skill до версии CLI' },
     'skill personalize': {
       signIn: 'required',
