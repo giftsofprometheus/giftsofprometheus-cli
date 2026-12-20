@@ -145,7 +145,7 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | 4 | Человек ещё не ответил: в выводе команда, которая продолжит ожидание |
 | 130 | Прервано Ctrl-C |
 
-`--no-fail` превращает 1, 3 и 4 в 0, например для CI; ошибка печатается как обычно. После обрыва соединения или ответа 502, 503 или 504 от прокси CLI сам повторяет запрос два раза.
+`--no-fail` превращает 1, 3 и 4 в 0, например для CI; ошибка печатается как обычно. `--raw` печатает ответ сервиса как он пришёл, без обработки CLI. Удаление страницы и публикация для поисковиков требуют `--confirm`, без него CLI ничего не отправляет и выходит с кодом 3. `share create`, `share update` и `profile update` с `--dry-run` проверяют ввод (заголовок до 200 символов, вопрос до 4000, файл до 5 МБ) и показывают, что было бы отправлено; вход и секреты в тексте сервис проверяет только при настоящем вызове. `-` читает текст из pipe, не из терминала, и не больше, чем принимает команда. После обрыва соединения или ответа 502, 503 или 504 от прокси CLI сам повторяет запрос два раза.
 
 <!-- commands:start -->
 | Команда | Что делает | Аккаунт |
@@ -166,7 +166,7 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `favorites add <slug-or-id> [--rec-id <recId>]` | Добавить доклад в избранное | ✓ |
 | `favorites remove <slug-or-id>` | Убрать доклад из избранного | ✓ |
 | `profile get` | Ваши интересы, темы из вашей активности и текущая задача | ✓ |
-| `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>]` | Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется | ✓ |
+| `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]` | Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется. `--dry-run` показывает, что будет сохранено | ✓ |
 | `onboarding topics` | Темы для выбора интересов |  |
 | `onboarding deck [--interest <topic=level>…] [--query-text <text>]` | Новый черновик по темам (`interested`, `not_interested`) и до 8 пронумерованных докладов для оценки |  |
 | `onboarding react <answers...>` | Оценить доклады из колоды по номерам и получить рекомендации, к которым они ведут |  |
@@ -178,16 +178,16 @@ npx skills add giftsofprometheus/giftsofprometheus-cli
 | `mailings set <mailing> <state> [--channel <channel>]` | Включить или выключить письмо недели и новости проекта на почте или в инбоксе агента | ✓ |
 | `telegram connect [--wait] [--timeout <seconds>]` | Одноразовая ссылка на бота: откройте её в Telegram и нажмите Start, рассылки начнут приходить туда. С `--wait` ждёт подключения | ✓ |
 | `telegram status [--wait] [--timeout <seconds>]` | Подключён ли Telegram и какие рассылки в нём включены | ✓ |
-| `suggest <text...> [--link <url>…] [--query <query>]` | Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео. Не больше 5 запросов в сутки | ✓ |
+| `suggest <text...> [--link <url>…] [--query <query>]` | Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео; `-` читает текст из stdin. Не больше 5 запросов в сутки | ✓ |
 | `feedback <text...> [--command <command>]` | Сообщить проекту, где CLI подвёл агента: непонятная ошибка, нет нужного флага, странный результат. Анонимно, без сессии; в ошибке JSON с кодом 1 есть готовая команда |  |
 | `feed` | Подборка по вашему профилю | ✓ |
-| `share create --title <title> --question <question> --file <path>` | Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить | ✓ |
-| `share publish <id> [--visibility <mode>] [--password <password>] [--confirm-public]` | Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков | ✓ |
+| `share create --title <title> --question <question> --file <path> [--dry-run]` | Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить. `--file -` читает stdin, `--dry-run` только проверяет | ✓ |
+| `share publish <id> [--visibility <mode>] [--password <password>] [--confirm]` | Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков | ✓ |
 | `share list` | Ваши страницы: черновики и опубликованные | ✓ |
 | `share get <id>` | Одна страница с её вопросом и Markdown | ✓ |
-| `share update <id> [--title <title>] [--question <question>] [--file <path>]` | Заменить содержимое страницы; адрес тот же | ✓ |
-| `share visibility <id> <mode> [--password <password>] [--confirm-public]` | Сменить доступ к опубликованной странице | ✓ |
-| `share delete <id>` | Удалить страницу | ✓ |
+| `share update <id> [--title <title>] [--question <question>] [--file <path>] [--dry-run]` | Заменить содержимое страницы; адрес тот же. `--dry-run` только проверяет | ✓ |
+| `share visibility <id> <mode> [--password <password>] [--confirm]` | Сменить доступ к опубликованной странице | ✓ |
+| `share delete <id> [--confirm]` | Удалить страницу; нужен `--confirm` после согласия пользователя | ✓ |
 | `request <path>` | GET-запрос только на чтение к `/api/knowledge/…` или `/api/account/…`; печатает ответ сервиса как JSON | зависит от пути |
 | `skill [--path]` | Skill для агента той же версии, что CLI |  |
 | `skill update [--force]` | Обновить установленные копии skill до версии CLI |  |

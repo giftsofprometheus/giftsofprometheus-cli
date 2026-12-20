@@ -75,8 +75,13 @@ export const COMMAND_META = new Map<string, CommandMeta>(
     'profile get': { signIn: 'required', examples: ['profile get'], readme: 'Ваши интересы, темы из вашей активности и текущая задача' },
     'profile update': {
       signIn: 'required',
-      examples: ['profile update --interest agents=high --remove-interest rag', "profile update --query-text 'building a support agent'"],
-      readme: 'Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется',
+      examples: [
+        'profile update --interest agents=high --remove-interest rag',
+        "profile update --query-text 'building a support agent'",
+        'profile update --interest evals=high --dry-run',
+      ],
+      readme:
+        'Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется. `--dry-run` показывает, что будет сохранено',
     },
     'onboarding topics': { signIn: 'none', examples: ['onboarding topics'], readme: 'Темы для выбора интересов' },
     'onboarding deck': {
@@ -122,8 +127,11 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       examples: [
         "suggest --query 'voice agents latency' -- 'Talks on latency of voice agents'",
         "suggest --link 'https://www.youtube.com/watch?v=<id>' -- 'Worth adding'",
+        'suggest -',
       ],
-      readme: 'Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео. Не больше 5 запросов в сутки',
+      readme:
+        'Рассказать редактору, каких докладов не хватает в каталоге: задача, тема или ссылки на видео; `-` читает текст из stdin. Не больше 5 запросов в сутки',
+      stdin: ['text'],
     },
     feedback: {
       signIn: 'none',
@@ -138,29 +146,35 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       examples: [
         "share create --title 'Evals of agents' --question 'How do teams evaluate agents?' --file answer.md",
         "share create --title '…' --question '…' --file -",
+        "share create --title '…' --question '…' --file answer.md --dry-run",
       ],
-      readme: 'Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить',
+      readme:
+        'Загрузить ответ агента черновиком страницы: его видите только вы. Печатает ссылку на предпросмотр и что стоит проверить. `--file -` читает stdin, `--dry-run` только проверяет',
       stdin: ['--file'],
     },
     'share publish': {
       signIn: 'required',
-      examples: ['share publish <id>', "share publish <id> --password '<chosen by the user>'", 'share publish <id> --visibility public --confirm-public'],
+      examples: ['share publish <id>', "share publish <id> --password '<chosen by the user>'", 'share publish <id> --visibility public --confirm'],
       readme: 'Опубликовать черновик: по ссылке (по умолчанию), по ссылке и паролю или публично для поисковиков',
     },
     'share list': { signIn: 'required', examples: ['share list'], readme: 'Ваши страницы: черновики и опубликованные' },
     'share get': { signIn: 'required', examples: ['share get <id>'], readme: 'Одна страница с её вопросом и Markdown' },
     'share update': {
       signIn: 'required',
-      examples: ['share update <id> --file answer.md', "share update <id> --title 'New title'"],
-      readme: 'Заменить содержимое страницы; адрес тот же',
+      examples: ['share update <id> --file answer.md', "share update <id> --title 'New title'", 'share update <id> --file - --dry-run'],
+      readme: 'Заменить содержимое страницы; адрес тот же. `--dry-run` только проверяет',
       stdin: ['--file'],
     },
     'share visibility': {
       signIn: 'required',
-      examples: ['share visibility <id> unlisted', 'share visibility <id> public --confirm-public'],
+      examples: ['share visibility <id> unlisted', 'share visibility <id> public --confirm'],
       readme: 'Сменить доступ к опубликованной странице',
     },
-    'share delete': { signIn: 'required', examples: ['share delete <id>'], readme: 'Удалить страницу' },
+    'share delete': {
+      signIn: 'required',
+      examples: ['share delete <id> --confirm'],
+      readme: 'Удалить страницу; нужен `--confirm` после согласия пользователя',
+    },
     request: {
       signIn: 'path',
       examples: ['request /api/knowledge/talks/<slug>/state'],

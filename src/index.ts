@@ -196,6 +196,18 @@ function output(): Output {
 
 const jsonMode = () => output().mode === 'json'
 
+// The body of every service answer, by the value it was parsed into: `--raw` prints it instead of the command's result
+const rawBodies = new WeakMap<object, string>()
+
+/** A result built from one answer of the service keeps that answer for `--raw` */
+function keepRaw<T>(from: unknown, to: T): T {
+  const body = from instanceof Object ? rawBodies.get(from) : undefined
+
+  if (body !== undefined && to instanceof Object) rawBodies.set(to, body)
+
+  return to
+}
+
 // Set when a command returns a response it could not check; the text form then shows it as JSON instead of reading it
 let unchecked = false
 
@@ -268,10 +280,14 @@ async function request(
       throw new TransportError(`The service is unreachable: ${e instanceof Error ? e.message : 'network error'}. Try again in a minute.`)
     }
 
-    const data = await response.json().catch(() => ({}))
+    const answer = await response.text().catch(() => '')
+    // Parsed from the text, which --raw prints as it came
+    const data = await new Response(answer).json().catch(() => ({}))
 
     if (response.ok) {
       inboxHint(response.headers.get('X-Inbox-Unread'))
+
+      if (data instanceof Object) rawBodies.set(data, answer)
 
       return data
     }
@@ -394,6 +410,35 @@ const view =
     }
   }
 
+// What only the service checks, so a dry run cannot promise it
+const DRY_RUN_NOTE = 'The input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call'
+
+/**
+ * What a `--dry-run` would send: built and checked by the same code as the real call, and nothing that changes data is
+ * sent. `shown` replaces the body in the output when the body is long (the Markdown of an answer).
+ */
+const dryRun = <Body extends object, Shown extends object = Body>(method: string, path: string, body: Body, shown?: Shown) => ({
+  dryRun: true as const,
+  request: { method, path, body: shown ?? body },
+  note: DRY_RUN_NOTE,
+})
+
+const dryRunView = view(
+  z.object({ dryRun: z.literal(true), request: z.object({ method: z.string(), path: z.string(), body: z.unknown() }), note: z.string() }),
+  value =>
+    [
+      `Dry run: nothing was sent. The call would be ${value.request.method} ${value.request.path} with:`,
+      escapeC1(JSON.stringify(value.request.body, null, 2)),
+      value.note,
+    ].join('\n')
+)
+
+/** A dry run or the result of the real call */
+const orDryRun =
+  <Args extends unknown[]>(render: Render<Args>): Render<Args> =>
+  (value, ...args) =>
+    dryRunView(value) ?? render(value, ...args)
+
 // Next-step hints go to stderr after the output, so a person reads them last and stdout stays the result
 const hints: Array<{ json: string; human: string | null }> = []
 
@@ -415,8 +460,12 @@ const escapeC1 = (json: string) => json.replace(/[\u007f-\u009f]/g, c => `\\u${c
 // JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
 function out<Args extends unknown[]>(value: unknown, render: Render<Args> | undefined, args: Args) {
   const json = jsonMode()
+  const raw = program.opts<{ raw?: boolean }>().raw ? (value instanceof Object ? rawBodies.get(value) : undefined) : undefined
 
-  console.log(json ? JSON.stringify(value) : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2))))
+  if (program.opts<{ raw?: boolean }>().raw)
+    // The answer as the service sent it; a terminal still gets DEL and C1 escaped. A result the CLI builds itself stays its JSON
+    console.log(raw === undefined ? JSON.stringify(value) : process.stdout.isTTY ? escapeC1(raw) : raw)
+  else console.log(json ? JSON.stringify(value) : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2))))
 
   for (const line of hints.splice(0)) {
     if (json) console.error(line.json)
@@ -1205,6 +1254,7 @@ program
   .option('--text', 'text for a person, also in a pipe or under an agent')
   .addOption(new Option('-o, --output <mode>', 'output mode').choices(OUTPUT_MODES).env('GOP_OUTPUT'))
   .option('--no-fail', 'exit 0 instead of 1, 3 or 4, for CI; the error is printed as usual')
+  .option('--raw', "print the service's answer as it came, without the CLI's processing; a result the CLI builds itself prints as JSON")
 
 program
   .command('login')
@@ -1407,7 +1457,7 @@ function withNextPage(result: unknown) {
   if (!list.success) return result
   const paged = pageShape.safeParse(result)
 
-  return { ...list.data, nextPage: paged.success && paged.data.page < paged.data.totalPages ? paged.data.page + 1 : null }
+  return keepRaw(result, { ...list.data, nextPage: paged.success && paged.data.page < paged.data.totalPages ? paged.data.page + 1 : null })
 }
 
 type CatalogFilters = { page: string; topic?: string; event?: string; organizer?: string }
@@ -1599,13 +1649,16 @@ talks
         const content = parsed?.success ? parsed.data : null
 
         // A range keeps the chapters, so an agent still sees where it is in the talk
-        const result = served?.success
-          ? served.data
-          : content === null
-            ? raw
-            : options.outline
-              ? { ...content, transcript: undefined, transcriptSegments: content.transcript.length }
-              : { ...content, transcript: content.transcript.filter(segment => segment.startMs >= from && segment.startMs < to) }
+        const result = keepRaw(
+          raw,
+          served?.success
+            ? served.data
+            : content === null
+              ? raw
+              : options.outline
+                ? { ...content, transcript: undefined, transcriptSegments: content.transcript.length }
+                : { ...content, transcript: content.transcript.filter(segment => segment.startMs >= from && segment.startMs < to) }
+        )
 
         // After the transcript: talks like this one, or saving it if the user found it useful
         hint(
@@ -1722,7 +1775,7 @@ const currentProfile = z.object({ interests: z.array(z.object({ topic: z.string(
 type ProfileOptions = { interest: string[]; removeInterest: string[]; queryText?: string }
 
 // Flags only, no file input: an agent steered by untrusted text cannot be made to upload a local file
-async function updateProfile(o: ProfileOptions) {
+async function updateProfile(o: ProfileOptions & { dryRun?: boolean }) {
   // A bad level exits 2 before the profile is read, so a guest is not sent to sign in for a call that would fail anyway
   const changes = o.interest.map(entry => {
     const [topic, level, ...rest] = entry.split('=')
@@ -1740,10 +1793,10 @@ async function updateProfile(o: ProfileOptions) {
 
   for (const [topic, level] of changes) interests.set(topic, level)
 
-  return request('/api/knowledge/profile', 'PUT', {
-    interests: [...interests].map(([topic, level]) => ({ topic, level })),
-    queryText: o.queryText ?? current.queryText,
-  })
+  const body = { interests: [...interests].map(([topic, level]) => ({ topic, level })), queryText: o.queryText ?? current.queryText }
+
+  // A dry run reads the profile, which changes nothing, and shows the whole profile that would replace it
+  return o.dryRun ? dryRun('PUT', '/api/knowledge/profile', body) : request('/api/knowledge/profile', 'PUT', body)
 }
 
 profile
@@ -1752,7 +1805,13 @@ profile
   .option('--interest <topic=level>', 'set a topic to high, interested or not_interested; repeatable', collect, [])
   .option('--remove-interest <topic>', 'remove a topic; repeatable', collect, [])
   .option('--query-text <text>', 'replace the current task; an empty string clears it')
-  .action(run(updateProfile, () => `Profile updated. See it with: ${cmd()} profile get`))
+  .option('--dry-run', 'check the input and print the profile that would be saved, without saving it')
+  .action(
+    run(
+      updateProfile,
+      orDryRun(() => `Profile updated. See it with: ${cmd()} profile get`)
+    )
+  )
 
 const draftLevels = z.enum(['interested', 'not_interested'])
 
@@ -1823,11 +1882,12 @@ async function onboardingDeck(o: { interest: string[]; queryText?: string }) {
 
   const draft: Draft = { base, draftId: randomUUID(), interests: [...interests].map(([topic, level]) => ({ topic, level })), deck: [], reactions: [] }
 
-  const { deck } = z.object({ deck: z.array(card) }).parse(await request('/api/knowledge/onboarding/deck', 'POST', { interests: draft.interests }, false))
+  const answer = await request('/api/knowledge/onboarding/deck', 'POST', { interests: draft.interests }, false)
+  const { deck } = z.object({ deck: z.array(card) }).parse(answer)
 
   await saveJson(onboardingDraft, { ...draft, deck: deck.map(t => t.id), ...(o.queryText?.trim() ? { queryText: o.queryText.trim() } : {}) })
 
-  return { draftId: draft.draftId, deck: deck.map((t, i) => ({ n: i + 1, ...brief(t) })) }
+  return keepRaw(answer, { draftId: draft.draftId, deck: deck.map((t, i) => ({ n: i + 1, ...brief(t) })) })
 }
 
 // Answers refer to card numbers from `deck`, so an agent can pass the user's reply ("1, 4 yes, 3 no") without looking up IDs
@@ -1849,17 +1909,22 @@ async function onboardingReact(answers: string[]) {
 
   const next = { ...draft, reactions: [...chosen].map(([talkId, reaction]) => ({ talkId, reaction })) }
 
-  const { preview } = z
-    .object({ preview: z.array(card.extend({ reason: z.string() })) })
-    .parse(await request('/api/knowledge/onboarding/preview', 'POST', { interests: next.interests, reactions: next.reactions, shownTalkIds: next.deck }, false))
+  const answer = await request(
+    '/api/knowledge/onboarding/preview',
+    'POST',
+    { interests: next.interests, reactions: next.reactions, shownTalkIds: next.deck },
+    false
+  )
+
+  const { preview } = z.object({ preview: z.array(card.extend({ reason: z.string() })) }).parse(answer)
 
   await saveJson(onboardingDraft, next)
 
-  return {
+  return keepRaw(answer, {
     preview: preview.map(t => ({ ...brief(t), reason: t.reason })),
     answered: draft.deck.flatMap((id, i) => (chosen.has(id) ? [{ n: i + 1, reaction: chosen.get(id) }] : [])),
     unanswered: draft.deck.flatMap((id, i) => (chosen.has(id) ? [] : [i + 1])),
-  }
+  })
 }
 
 async function onboardingFinish(o: { queryText?: string }) {
@@ -2028,8 +2093,11 @@ type TelegramLink = { base: string; url: string; expiresAt: number }
 
 const telegramLinkSchema = z.object({ base: z.string(), url: z.url().max(500), expiresAt: z.number() })
 
-const telegramState = async (path: string, method: string, deadline = Infinity): Promise<TelegramState> =>
-  text.telegramSchema.parse(await request(path, method, undefined, true, { deadline }))
+async function telegramState(path: string, method: string, deadline = Infinity): Promise<TelegramState> {
+  const answer = await request(path, method, undefined, true, { deadline })
+
+  return keepRaw(answer, text.telegramSchema.parse(answer))
+}
 
 // The service has no polling interval for Telegram: a status read every few seconds
 const TELEGRAM_POLL_S = 3
@@ -2126,14 +2194,15 @@ telegramCommand
       const deadline = Date.now() + waitLimitMs(o.timeout)
 
       // Read, issue and save under one lock: two runs at once give the user one link, not two where one no longer works
-      const issued = await withLock(`${pendingTelegram}.lock`, async (): Promise<{ state: TelegramState } | { link: TelegramLink }> => {
+      // `state` is the last answer of the service, for --raw
+      const issued = await withLock(`${pendingTelegram}.lock`, async (): Promise<{ state: TelegramState; link?: TelegramLink }> => {
         const saved = await savedTelegramLink('give')
 
         if (saved) {
           // The saved link may have been used meanwhile
           const state = await telegramState('/api/knowledge/telegram', 'GET')
 
-          if (!state.linked) return { link: saved }
+          if (!state.linked) return { state, link: saved }
           await unlink(pendingTelegram).catch(() => {})
 
           return { state }
@@ -2145,16 +2214,16 @@ telegramCommand
         const link = { base, url: state.link.url, expiresAt: Date.parse(state.link.expiresAt) }
         await saveJson(pendingTelegram, link)
 
-        return { link }
+        return { state, link }
       })
 
-      if ('state' in issued) return issued.state
+      if (!issued.link) return issued.state
 
       if (!o.wait) {
         // The user opens the link in Telegram and presses Start: a person acts next (exit 3)
         awaitPerson()
 
-        return telegramPending(issued.link, openLinkStep())
+        return keepRaw(issued.state, telegramPending(issued.link, openLinkStep()))
       }
 
       // A person in a terminal needs the link while this run waits; JSON keeps it in the answer only
@@ -2244,7 +2313,7 @@ program
   .description(
     'Send the catalog editor what the user misses: a task, topic or question without talks, and links to talks worth adding. The editor reads every request; at most 5 a day'
   )
-  .argument('<text...>', "the user's request in their words, 3-2000 characters")
+  .argument('<text...>', "the user's request in their words, 3-2000 characters; - reads it from stdin")
   .option('--link <url>', 'an http(s) link to a talk or video worth adding; repeatable, at most 5', collect, [])
   .option('--query <query>', 'the talks search query that found too little')
   .action(
@@ -2261,7 +2330,7 @@ program
             links: z.array(z.string()).max(SUGGEST_LINKS_MAX),
             query: z.string().trim().max(SUGGEST_QUERY_MAX).optional(),
           })
-          .safeParse({ text: words.join(' '), links, query: o.query })
+          .safeParse({ text: await textOrStdin(words, 2000), links, query: o.query })
 
         if (!input.success)
           throw new UsageError(`Use: suggest [--link <https://…>]… [--query <query>] -- '<3-2000 characters>' (at most ${SUGGEST_LINKS_MAX} links)`)
@@ -2290,7 +2359,7 @@ program
   .action(
     run(
       async (words: string[], o: { command?: string }) => {
-        const given = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ')
+        const given = await textOrStdin(words, FEEDBACK_TEXT_MAX)
 
         const input = z
           .object({ text: z.string().trim().min(3).max(FEEDBACK_TEXT_MAX), command: z.string().trim().min(1).max(FEEDBACK_COMMAND_MAX).optional() })
@@ -2347,21 +2416,79 @@ const shareId = (id: string) => {
   return id
 }
 
+const ANSWER_MAX_BYTES = 5 * 1024 * 1024
+
+// The limits of the service for a page, checked before anything is sent
+const SHARE_TITLE_MAX = 200
+
+const SHARE_QUESTION_MAX = 4000
+
 /** The Markdown of an answer: a file, or `-` for stdin. Read as text, at most 5 MB like the service limit */
 async function answerMarkdown(file: string) {
-  const markdown = file === '-' ? await readStdin() : await readFile(resolve(file), 'utf8')
+  const markdown = file === '-' ? await readStdin(ANSWER_MAX_BYTES) : await readFile(resolve(file), 'utf8')
 
-  if (Buffer.byteLength(markdown, 'utf8') > 5 * 1024 * 1024) throw new UsageError('The answer is larger than 5 MB')
+  if (Buffer.byteLength(markdown, 'utf8') > ANSWER_MAX_BYTES) throw new UsageError('The answer is larger than 5 MB')
 
-  if (!markdown.trim()) throw new UsageError('The answer file is empty')
+  if (!markdown.trim()) throw new UsageError(file === '-' ? 'Nothing came on stdin: pipe the answer in' : 'The answer file is empty')
 
   return markdown
 }
 
-async function readStdin() {
-  const chunks: Buffer[] = []
+const shareText = (name: string, max: number) => z.string().trim().min(1, `--${name} is empty`).max(max, `--${name} is longer than ${max} characters`)
 
-  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
+/**
+ * The content of a page for `share create` (every field) or `share update` (the given ones), with the limits of the
+ * service. The dry run and the real call build it here, so a dry run that passed does not fail on these
+ */
+async function shareContent(options: { title?: string; question?: string; file?: string }) {
+  const checked = z
+    .object({ title: shareText('title', SHARE_TITLE_MAX).optional(), question: shareText('question', SHARE_QUESTION_MAX).optional() })
+    .safeParse({ title: options.title, question: options.question })
+
+  if (!checked.success) throw new UsageError(checked.error.issues.map(issue => issue.message).join('; '))
+
+  return {
+    ...(checked.data.title !== undefined ? { title: checked.data.title } : {}),
+    ...(checked.data.question !== undefined ? { question: checked.data.question } : {}),
+    ...(options.file !== undefined ? { markdown: await answerMarkdown(options.file) } : {}),
+  }
+}
+
+/** A dry run shows the size and the start of the Markdown, not all of it */
+const shownContent = (body: { markdown?: string }) => {
+  const { markdown, ...rest } = body
+
+  return markdown === undefined ? rest : { ...rest, markdown: { bytes: Buffer.byteLength(markdown, 'utf8'), start: markdown.slice(0, 200) } }
+}
+
+/** The words of a text argument, or stdin when the only word is `-`; nothing on stdin is a bad call */
+async function textOrStdin(words: string[], maxChars: number) {
+  if (!(words.length === 1 && words[0] === '-')) return words.join(' ')
+  // A character takes at most 4 bytes in UTF-8; the command checks the exact length
+  const given = await readStdin(maxChars * 4 + 64)
+
+  if (!given.trim()) throw new UsageError('Nothing came on stdin: pipe the text in, or pass it after --')
+
+  return given
+}
+
+/** Stdin up to `maxBytes`: a terminal is refused at once, and reading stops past the limit instead of buffering it all */
+async function readStdin(maxBytes: number) {
+  if (process.stdin.isTTY) throw new UsageError('- reads stdin, but stdin is a terminal: pipe the text in')
+  const chunks: Buffer[] = []
+  let size = 0
+
+  for await (const chunk of process.stdin) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))
+    size += buffer.length
+
+    if (size > maxBytes) {
+      process.stdin.destroy()
+      throw new UsageError(`stdin is longer than this command takes (${maxBytes} bytes at most)`)
+    }
+
+    chunks.push(buffer)
+  }
 
   return Buffer.concat(chunks).toString('utf8')
 }
@@ -2369,11 +2496,20 @@ async function readStdin() {
 /** The agent that runs the CLI, from the variables these agents set; only a label on the page record */
 const detectedAgent = () => detectAgent(process.env).name
 
-type AccessOptions = { visibility?: string; password?: string; confirmPublic?: boolean }
+type AccessOptions = { visibility?: string; password?: string; confirm?: boolean; confirmPublic?: boolean }
 
-function accessBody(options: AccessOptions) {
+function accessBody(options: AccessOptions, retry: string) {
   if (options.visibility && !['unlisted', 'password', 'public'].includes(options.visibility))
     throw new UsageError('Access is one of: unlisted, password, public')
+
+  // The consent is the user's: refused here, before anything is sent, with what to ask them
+  if (options.visibility === 'public' && !options.confirm && !options.confirmPublic)
+    throw new ApiError(
+      'A public page is indexed by search engines, so it needs --confirm',
+      1,
+      'public_consent_required',
+      `Tell the user that anyone can find a public page in search and ask whether to make it public; only after they agree, run ${retry} --confirm`
+    )
   // A password alone means the password mode; with another mode the service refuses it
   // An empty --password (an unset variable) is sent as is, so the service refuses it instead of publishing without one
   const visibility = options.visibility ?? (options.password !== undefined ? 'password' : undefined)
@@ -2381,7 +2517,8 @@ function accessBody(options: AccessOptions) {
   return {
     ...(visibility ? { visibility } : {}),
     ...(options.password !== undefined ? { password: options.password } : {}),
-    ...(options.confirmPublic ? { confirmPublic: true } : {}),
+    // --confirm-public is the older name of --confirm
+    ...(options.confirm || options.confirmPublic ? { confirmPublic: true } : {}),
   }
 }
 
@@ -2395,16 +2532,15 @@ share
   .requiredOption('--title <title>', 'page title, up to 200 characters')
   .requiredOption('--question <question>', "the user's question, up to 4000 characters")
   .requiredOption('--file <path>', 'the answer in Markdown, or - for stdin')
+  .option('--dry-run', 'check the input and print what would be uploaded, without uploading')
   .action(
-    run(async (options: { title: string; question: string; file: string }) => {
+    run(async (options: { title: string; question: string; file: string; dryRun?: boolean }) => {
+      const body = { ...(await shareContent(options)), sourceAgent: detectedAgent(), cliVersion: version }
+
+      if (options.dryRun) return dryRun('POST', SHARES, body, shownContent(body))
+
       // Never repeated: a repeat after a lost answer would leave a second draft
-      const result = await request(
-        SHARES,
-        'POST',
-        { title: options.title, question: options.question, markdown: await answerMarkdown(options.file), sourceAgent: detectedAgent(), cliVersion: version },
-        true,
-        { timeoutMs: 60_000, retry: false }
-      )
+      const result = await request(SHARES, 'POST', body, true, { timeoutMs: 60_000, retry: false })
 
       hint(
         'Give the user previewUrl to check the draft. Publish only after the user agrees: share publish <id>',
@@ -2412,7 +2548,7 @@ share
       )
 
       return result
-    }, shareView)
+    }, orDryRun(shareView))
   )
 
 share
@@ -2421,8 +2557,15 @@ share
   .argument('<id>')
   .addOption(new Option('--visibility <mode>', 'unlisted (default), password or public').choices(['unlisted', 'password', 'public']))
   .option('--password <password>', 'at least 8 characters, chosen by the user; implies --visibility password')
-  .option('--confirm-public', 'for --visibility public: the user agreed that search engines index the page')
-  .action(run((id: string, options: AccessOptions) => request(`${SHARES}/${shareId(id)}/publish`, 'POST', accessBody(options)), shareView))
+  .option('--confirm', 'for --visibility public: the user agreed that search engines index the page; without it public is refused (exit 3)')
+  .addOption(new Option('--confirm-public', 'the older name of --confirm').hideHelp())
+  .action(
+    run(
+      (id: string, options: AccessOptions) =>
+        request(`${SHARES}/${shareId(id)}/publish`, 'POST', accessBody(options, `${cmd()} share publish ${shareId(id)} --visibility public`)),
+      shareView
+    )
+  )
 
 share
   .command('list')
@@ -2448,19 +2591,19 @@ share
   .option('--title <title>', 'new title')
   .option('--question <question>', 'new question')
   .option('--file <path>', 'new answer in Markdown, or - for stdin')
+  .option('--dry-run', 'check the input and print what would be sent, without changing the page')
   .action(
-    run(async (id: string, options: { title?: string; question?: string; file?: string }) => {
-      // An empty value is sent too: the service refuses it rather than the CLI dropping it silently
-      const body = {
-        ...(options.title !== undefined ? { title: options.title } : {}),
-        ...(options.question !== undefined ? { question: options.question } : {}),
-        ...(options.file !== undefined ? { markdown: await answerMarkdown(options.file) } : {}),
-      }
+    run(async (id: string, options: { title?: string; question?: string; file?: string; dryRun?: boolean }) => {
+      const path = `${SHARES}/${shareId(id)}`
 
-      if (!Object.keys(body).length) throw new UsageError('Pass --title, --question or --file')
+      if (options.title === undefined && options.question === undefined && options.file === undefined)
+        throw new UsageError('Pass --title, --question or --file')
 
-      return request(`${SHARES}/${shareId(id)}`, 'PATCH', body, true, { timeoutMs: 60_000 })
-    }, shareView)
+      // An empty value is refused, not dropped silently
+      const body = await shareContent(options)
+
+      return options.dryRun ? dryRun('PATCH', path, body, shownContent(body)) : request(path, 'PATCH', body, true, { timeoutMs: 60_000 })
+    }, orDryRun(shareView))
   )
 
 share
@@ -2469,22 +2612,40 @@ share
   .argument('<id>')
   .addArgument(new Argument('<mode>', 'unlisted, password or public').choices(['unlisted', 'password', 'public']))
   .option('--password <password>', 'a new password: at least 8 characters, chosen by the user')
-  .option('--confirm-public', 'for public: the user agreed that search engines index the page')
+  .option('--confirm', 'for public: the user agreed that search engines index the page; without it public is refused (exit 3)')
+  .addOption(new Option('--confirm-public', 'the older name of --confirm').hideHelp())
   .action(
     run(
       (id: string, mode: string, options: AccessOptions) =>
-        request(`${SHARES}/${shareId(id)}/visibility`, 'PATCH', accessBody({ ...options, visibility: mode })),
+        request(
+          `${SHARES}/${shareId(id)}/visibility`,
+          'PATCH',
+          accessBody({ ...options, visibility: mode }, `${cmd()} share visibility ${shareId(id)} public`)
+        ),
       shareView
     )
   )
 
 share
   .command('delete')
-  .description('Delete a page: its address then answers that the author removed it')
+  .description('Delete a page: its address then answers that the author removed it. Needs --confirm: without it nothing is deleted (exit 3)')
   .argument('<id>')
+  .option('--confirm', 'the user agreed to delete the page; a deleted page cannot be restored')
   .action(
     run(
-      (id: string) => request(`${SHARES}/${shareId(id)}`, 'DELETE'),
+      async (id: string, options: { confirm?: boolean }) => {
+        const path = `${SHARES}/${shareId(id)}`
+
+        if (!options.confirm)
+          throw new ApiError(
+            'Deleting a page cannot be undone, so it needs --confirm',
+            1,
+            'confirmation_required',
+            `Ask the user whether to delete the page ${id}; only after they agree, run ${cmd()} share delete ${id} --confirm`
+          )
+
+        return request(path, 'DELETE')
+      },
       (_, id: string) => `Deleted ${printable(id)}.`
     )
   )

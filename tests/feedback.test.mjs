@@ -104,7 +104,7 @@ test('feedback reaches the project anonymously, and a JSON error of the CLI name
     ]) {
       const refused = await cli(args)
       assert.equal(refused.code, 2, args.join(' '))
-      assert.match(JSON.parse(refused.stderr).error.message, /Use: feedback|Replace <what went wrong/)
+      assert.match(JSON.parse(refused.stderr).error.message, /Use: feedback|Replace <what went wrong|Nothing came on stdin/)
       assert.equal(JSON.parse(refused.stderr).error.feedback, undefined, 'feedback does not point to itself')
     }
 

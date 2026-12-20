@@ -112,7 +112,13 @@ test('share commands call the account API with the answer, the access mode and t
       body: { visibility: 'public', confirmPublic: true },
     })
 
-    await cli(['share', 'delete', page.id])
+    const count0 = requests.length
+    const unconfirmed = await cli(['share', 'delete', page.id])
+    assert.equal(unconfirmed.code, 3, 'a person agrees first')
+    assert.equal(unconfirmed.data.error.code, 'confirmation_required')
+    assert.equal(requests.length, count0, 'nothing is deleted without --confirm')
+
+    await cli(['share', 'delete', page.id, '--confirm'])
     assert.deepEqual(requests.at(-1), { path: `/api/account/shared-answers/${page.id}`, method: 'DELETE', body: undefined })
 
     const count = requests.length
