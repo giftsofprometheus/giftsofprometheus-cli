@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,6 +39,7 @@ const routes = {
     total: 1,
     queryWords: 1,
   },
+  'GET /api/knowledge/talks?q=%20Agents&page=1': { recId, items: [talk], page: 1, totalPages: 1, total: 1, queryWords: 1 },
   'GET /api/knowledge/passages?q=agents': {
     recId,
     items: [
@@ -49,6 +50,10 @@ const routes = {
     ],
   },
   'GET /api/knowledge/passages?q=underwater+basket+weaving': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+one': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+two': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+three': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+four': { recId, items: [] },
   'POST /api/knowledge/onboarding/deck': { deck: [talk, { ...older, id: 8, slug: 'older' }] },
   'POST /api/knowledge/onboarding/preview': {
     preview: [{ ...talk, id: 9, slug: 'next-talk', url: 'https://giftsofprometheus.com/talks/next-talk', reason: 'r' }],
@@ -69,8 +74,11 @@ async function harness() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
 
-  const cli = args =>
-    new Promise((resolve, reject) => {
+  // The same search runs in JSON and in text on purpose: without the history of recent searches, so it is no repeat
+  const cli = async (args, { keepSearches = false } = {}) => {
+    if (!keepSearches) await rm(join(config, 'giftsofprometheus', 'searches.json'), { force: true })
+
+    return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [executable, ...args], {
         env: {
           ...process.env,
@@ -91,6 +99,7 @@ async function harness() {
       child.on('error', reject)
       child.on('close', code => resolve({ code, stdout, stderr }))
     })
+  }
 
   return { base, cli, close: () => new Promise(resolve => server.close(resolve)) }
 }
@@ -160,6 +169,55 @@ test('an empty ask says not to repeat the search with new wordings and offers th
 
     const found = await h.cli(['--json', 'ask', 'agents'])
     assert.equal(found.stderr, '', 'a result with passages has no hint')
+  } finally {
+    await h.close()
+  }
+})
+
+test('a repeated search and a run of fruitless ones say to stop searching, in a field and a hint', async () => {
+  const h = await harness()
+  const keep = { keepSearches: true }
+
+  const stop =
+    /^Next: (this exact search already ran a moment ago and returns the same results|the last 6 searches found nothing useful)\. Stop searching: tell the user what the catalog has on the request, or that it has no talk on it, and offer to send the topic to the editor \(giftsofprometheus suggest -- '<the request in the user words>'\); send only the text the user agreed to\.\n$/
+
+  try {
+    const first = await h.cli(['--json', 'talks', 'search', 'agents'], keep)
+    assert.equal(first.stderr, '')
+    assert.equal(JSON.parse(first.stdout).repeated, undefined)
+
+    // Case and spaces do not make another query
+    const again = await h.cli(['--json', 'talks', 'search', ' Agents'], keep)
+    assert.equal(JSON.parse(again.stdout).repeated, true)
+    assert.match(again.stderr, stop)
+    assert.match(again.stderr, /already ran/)
+
+    // Another kind with the same words is another search
+    const passages = await h.cli(['--json', 'ask', 'agents'], keep)
+    assert.equal(passages.stderr, '')
+
+    // The same formulations in another order repeat an ask
+    const empty = ['--json', 'ask', 'underwater basket weaving']
+    await h.cli(empty, keep)
+    const repeatedAsk = await h.cli(empty, keep)
+    assert.equal(JSON.parse(repeatedAsk.stdout).repeated, true)
+    assert.match(repeatedAsk.stderr, /already ran/)
+
+    // Six fruitless searches in a row, the repeat above included, though each query is new
+    for (const word of ['one', 'two', 'three']) await h.cli(['--json', 'ask', `nothing ${word}`], keep)
+    const sixth = await h.cli(['--json', 'ask', 'nothing four'], keep)
+    assert.equal(JSON.parse(sixth.stdout).fruitlessSearches, 6)
+    assert.equal(JSON.parse(sixth.stdout).repeated, undefined)
+    assert.match(sixth.stderr, stop)
+    assert.match(sixth.stderr, /the last 6 searches/)
+
+    // --raw prints the body as it came
+    const raw = await h.cli(['--raw', 'talks', 'search', 'agents'], keep)
+    assert.equal(JSON.parse(raw.stdout).repeated, undefined)
+
+    // A person in a terminal gets no hint addressed to an agent
+    const person = await h.cli(['talks', 'search', 'agents'], keep)
+    assert.doesNotMatch(person.stderr, /Stop searching/)
   } finally {
     await h.close()
   }

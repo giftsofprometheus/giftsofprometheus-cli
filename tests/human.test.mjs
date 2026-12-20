@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { cp, mkdir, mkdtemp, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -129,8 +129,11 @@ async function harness(program = executable) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
 
-  const cli = args =>
-    new Promise((resolve, reject) => {
+  // The same search runs in JSON and in text on purpose: without the history of recent searches, so it is no repeat
+  const cli = async (args, { keepSearches = false } = {}) => {
+    if (!keepSearches) await rm(join(config, 'giftsofprometheus', 'searches.json'), { force: true })
+
+    return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [program, ...args], {
         env: {
           ...process.env,
@@ -153,6 +156,7 @@ async function harness(program = executable) {
       child.on('error', reject)
       child.on('close', code => resolve({ code, stdout, stderr }))
     })
+  }
 
   return { cli, close: () => new Promise(resolve => server.close(resolve)) }
 }
@@ -181,7 +185,7 @@ test('without --json commands print text for a person; with --json the same comm
     // A few talks are read first; the service, not a split of the query, decides that a result is weak
     assert.match(
       (await h.cli(['--json', 'talks', 'search', 'prompt cache warmup'])).stderr,
-      /^Next: few talks have every word; if they do not answer, drop a word that is not a topic, a technology or a name/
+      /^Next: few talks have every word: answer only with those that match the request and say plainly that there are few, without neighbouring talks; if none match, drop a word that is not a topic, a technology or a name/
     )
     assert.equal((await h.cli(['--json', 'talks', 'search', 'llms llm routing'])).stderr, '')
     // One word that nothing has: a typo or another term; a strong result has no hint

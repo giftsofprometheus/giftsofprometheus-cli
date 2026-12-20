@@ -56,6 +56,24 @@ const guestListsFile = join(directory, 'guest-lists.json')
 
 const GUEST_LISTS_MAX = 50
 
+// Recent searches of this machine (kind and normalised query only, 30 minutes, at most 50), so a repeated search or a run
+// of fruitless ones gets a hint to stop: agents re-ran the same queries dozens of times
+const searchesFile = join(directory, 'searches.json')
+
+const SEARCHES_MAX = 50
+
+const SEARCHES_TTL_MS = 30 * 60_000
+
+// Fruitless searches in a row after which the hint says to stop
+const FRUITLESS_RUN = 6
+
+const searchesSchema = z.object({
+  base: z.string(),
+  entries: z.array(z.object({ kind: z.enum(['talks', 'ask']), key: z.string().max(1000), at: z.number(), useful: z.boolean() })).max(SEARCHES_MAX),
+})
+
+type Searches = z.infer<typeof searchesSchema>
+
 const guestListsSchema = z.object({ base: z.string(), ids: z.array(z.string()).max(GUEST_LISTS_MAX) })
 
 type GuestLists = z.infer<typeof guestListsSchema>
@@ -150,7 +168,10 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
 }
 
 // A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
-async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | ClientId | SkillState | Consent | GuestLists) {
+async function saveJson(
+  file: string,
+  value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | ClientId | SkillState | Consent | GuestLists | Searches
+) {
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const info = await lstat(directory)
 
@@ -1557,10 +1578,13 @@ program
         if (options.perTalk !== undefined) params.set('perTalk', input(number, options.perTalk, '--per-talk is a whole number'))
 
         const result = await request(`/api/knowledge/passages?${params}`)
+        const empty = emptyPassages.safeParse(result).success
+        const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
-        if (emptyPassages.safeParse(result).success) hint(emptyAskHint())
+        if (stopSearching(seen)) hint(repeatHint(seen), null)
+        else if (empty) hint(emptyAskHint())
 
-        return result
+        return withSearchFacts(result, seen)
       },
       view(text.passagesSchema, value => text.passages(context, value))
     )
@@ -1575,6 +1599,52 @@ const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
  */
 const emptyAskHint = () =>
   `Next: no transcript passage matches. Do not repeat the search with new wordings of the same question. For a name, a title or a conference use ${cmd()} talks search, as passages may miss them. Otherwise tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
+
+type SearchSeen = { repeated: boolean; minutesAgo: number; fruitless: number }
+
+const searchKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 1000)
+
+/**
+ * Records a search in the history of this machine and says whether the same one ran in the last 30 minutes and how many
+ * searches in a row, this one included, found nothing useful. The history is a convenience: a failure to read or write it
+ * is no error.
+ */
+async function rememberSearch(kind: 'talks' | 'ask', query: string, useful: boolean): Promise<SearchSeen> {
+  const now = Date.now()
+  const key = searchKey(query)
+  const entries = ((await readState(searchesFile, searchesSchema))?.entries ?? []).filter(entry => now - entry.at < SEARCHES_TTL_MS && entry.at <= now)
+  const earlier = entries.findLast(entry => entry.kind === kind && entry.key === key)
+  const all = [...entries, { kind, key, at: now, useful }].slice(-SEARCHES_MAX)
+  const lastUseful = all.findLastIndex(entry => entry.useful)
+
+  await saveJson(searchesFile, { base, entries: all }).catch(() => {})
+
+  return { repeated: Boolean(earlier), minutesAgo: earlier ? Math.floor((now - earlier.at) / 60_000) : 0, fruitless: useful ? 0 : all.length - 1 - lastUseful }
+}
+
+const stopSearching = (seen: SearchSeen) => seen.repeated || seen.fruitless >= FRUITLESS_RUN
+
+/** The JSON of a search says that it repeats a recent one or ends a run of fruitless ones; --raw keeps the body as it came */
+function withSearchFacts(result: unknown, seen: SearchSeen) {
+  const shape = listShape.safeParse(result)
+
+  if (!shape.success || !stopSearching(seen)) return result
+
+  return keepRaw(result, {
+    ...shape.data,
+    ...(seen.repeated ? { repeated: true } : {}),
+    ...(seen.fruitless >= FRUITLESS_RUN ? { fruitlessSearches: seen.fruitless } : {}),
+  })
+}
+
+/** The hint after a repeated search or a run of fruitless ones, instead of the hints that suggest searching again */
+function repeatHint(seen: SearchSeen) {
+  const what = seen.repeated
+    ? `this exact search already ran ${seen.minutesAgo ? `${seen.minutesAgo} min ago` : 'a moment ago'} and returns the same results`
+    : `the last ${seen.fruitless} searches found nothing useful`
+
+  return `Next: ${what}. Stop searching: tell the user what the catalog has on the request, or that it has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
+}
 
 /** The service takes one to three texts of up to 200 characters; a plain message tells an agent what to drop */
 function askQueries(values: string[]) {
@@ -1679,14 +1749,17 @@ withFilters(
       )
 
       const page = weakPage.safeParse(result)
+      const useful = page.success && page.data.total > 0 && page.data.weak !== true
+      const seen = await rememberSearch('talks', [query, options.page, filterParams(options)].join(' | '), useful)
 
-      if (page.success) {
+      if (stopSearching(seen)) hint(repeatHint(seen), null)
+      else if (page.success) {
         const advice = weakSearchHint(query, options, page.data, Boolean(await stored()))
 
         if (advice) hint(advice, null)
       }
 
-      return withNextPage(result)
+      return withSearchFacts(withNextPage(result), seen)
     },
     view(text.pageSchema, (value, query: string, options: CatalogFilters) =>
       text.talkPage(
@@ -1734,7 +1807,10 @@ function weakSearchHint(query: string, options: CatalogFilters, page: z.infer<ty
   const search = (q: string) => ['talks search', filterFlags(options), '--', shellQuote(q)].filter(Boolean).join(' ')
   const alternatives = (page.alternatives ?? []).slice(0, 3)
   // A few talks may already answer: the agent reads them before it searches again
-  const found = page.total ? 'few talks have every word; if they do not answer, ' : 'no talk has every word; '
+
+  const found = page.total
+    ? 'few talks have every word: answer only with those that match the request and say plainly that there are few, without neighbouring talks; if none match, '
+    : 'no talk has every word; '
 
   const named = Object.values(page.matches ?? {}).some(list => list.length > 0)
   const filtered = Boolean(options.topic || options.event || options.organizer)
