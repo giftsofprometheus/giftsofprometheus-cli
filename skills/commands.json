@@ -61,7 +61,6 @@
     "invalid_usage",
     "confirmation_required",
     "public_consent_required",
-    "still_pending",
     "feedback_unavailable",
     "login_denied",
     "login_expired",

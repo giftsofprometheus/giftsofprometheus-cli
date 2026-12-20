@@ -66,6 +66,15 @@ async function harness() {
 
   const server = createServer((request, response) => {
     const body = routes[`${request.method} ${request.url}`]
+
+    // The stored code is polled once by a repeated login --start: nobody confirmed it
+    if (request.url === '/api/auth/device/token') {
+      response.statusCode = 400
+      response.end(JSON.stringify({ error: 'authorization_pending' }))
+
+      return
+    }
+
     response.statusCode = body ? 200 : 404
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify(body ?? { error: 'not found' }))
@@ -123,6 +132,14 @@ test('a talk prints the site page the service names, with its recId, and keeps i
 
     const older = await h.cli(['talks', 'get', 'older'])
     assert.match(older.stdout, new RegExp(`Page: {2}${h.base}/talks/older\\n`))
+
+    // JSON makes the same page link, without the API path of the content
+    const olderJson = JSON.parse((await h.cli(['--json', 'talks', 'get', 'older'])).stdout)
+    assert.deepEqual([olderJson.url, olderJson.contentUrl], [`${h.base}/talks/older`, undefined])
+
+    // request prints the answer of the service as it came
+    const asServed = JSON.parse((await h.cli(['--json', 'request', '/api/knowledge/talks/older'])).stdout)
+    assert.deepEqual([asServed.url, asServed.contentUrl], [undefined, talk.contentUrl])
   } finally {
     await h.close()
   }
@@ -166,7 +183,9 @@ test('an empty ask says not to repeat the search with new wordings and offers th
 
     const text = await h.cli(['ask', 'underwater basket weaving'])
     assert.equal(text.stdout, 'No passages found.\n')
-    assert.match(text.stderr, /^Next: no transcript passage matches\. Do not repeat/)
+    // A person reads what to try, without the instructions for an agent
+    assert.match(text.stderr, /^No transcript passage matches\. For a name, a title or a conference try giftsofprometheus talks search/)
+    assert.doesNotMatch(text.stderr, /tell the user/)
 
     const found = await h.cli(['--json', 'ask', 'agents'])
     assert.equal(found.stderr, '', 'a result with passages has no hint')
@@ -179,8 +198,9 @@ test('a repeated search and a run of fruitless ones say to stop searching, in a 
   const h = await harness()
   const keep = { keepSearches: true }
 
+  // A guest is told that suggest needs sign-in; ask needs it already
   const stop =
-    /^Next: (this exact search already ran a moment ago and returns the same results|the last 6 searches found nothing useful)\. Stop searching: tell the user what the catalog has on the request, or that it has no talk on it, and offer to send the topic to the editor \(giftsofprometheus suggest -- '<the request in the user words>'\); send only the text the user agreed to\.\n$/
+    /^Next: (this exact search already ran a moment ago and returns the same results|the last 6 searches found nothing useful)\. Stop searching: tell the user what the catalog has on the request, or that it has no talk on it, and offer to send the topic to the editor \((giftsofprometheus suggest -- '<the request in the user words>'|suggest, which needs sign-in)\); send only the text the user agreed to\.\n$/
 
   try {
     const first = await h.cli(['--json', 'talks', 'search', 'agents'], keep)
@@ -232,7 +252,7 @@ test('onboarding cards keep the talk url in JSON and print it, and build the pag
     assert.equal(deck.code, 0, deck.stderr)
     const cards = JSON.parse(deck.stdout).deck
     assert.equal(cards[0].url, talk.url)
-    assert.equal('url' in cards[1], false, 'an older service sends no url')
+    assert.equal(cards[1].url, `${h.base}/talks/older`, 'an older service sends no url: the page of the slug')
 
     const text = await h.cli(['onboarding', 'deck', '--interest', 'agents=interested'])
     assert.match(text.stdout, /https:\/\/giftsofprometheus\.com\/talks\/agents-building-agents\n/)

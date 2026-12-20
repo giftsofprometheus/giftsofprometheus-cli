@@ -32,6 +32,10 @@ test('feedback reaches the project, with the session when signed in, and a JSON 
       if (gateway) {
         response.statusCode = 502
         response.end('')
+      } else if (request.url.includes('broken')) {
+        // A failure the service does not explain: no code
+        response.statusCode = 500
+        response.end('{}')
       } else if (request.url === '/api/knowledge/feedback' && !missing) response.end(JSON.stringify({ id: requests.length }))
       else if (request.url === '/api/knowledge/feedback') {
         response.statusCode = 404
@@ -130,9 +134,18 @@ test('feedback reaches the project, with the session when signed in, and a JSON 
     assert.equal(unavailable.feedback, undefined)
     missing = false
 
-    // A failure of the CLI (exit 1) carries the ready command with the command that failed
-    const failed = JSON.parse((await cli(['talks', 'get', 'missing'])).stderr).error
+    // A failure without an explanation of the service (5xx without a code) carries the ready command with the command that failed
+    const failed = JSON.parse((await cli(['talks', 'get', 'broken'])).stderr).error
     assert.equal(failed.feedback, "giftsofprometheus feedback --command 'talks get' -- '<what went wrong and what you expected>'")
+
+    // An answer the service explains with a code is not a failure of the CLI
+    const explained = JSON.parse((await cli(['talks', 'get', 'missing'])).stderr).error
+    assert.deepEqual([explained.code, explained.feedback], ['talk_not_found', undefined])
+
+    // A wrong --file is a bad call (exit 2), never a failure of the CLI
+    const noFile = await cli(['share', 'create', '--title', 't', '--question', 'q', '--file', join(config, 'nope.md'), '--dry-run'])
+    assert.equal(noFile.code, 2)
+    assert.deepEqual([JSON.parse(noFile.stderr).error.code, JSON.parse(noFile.stderr).error.feedback], ['invalid_usage', undefined])
 
     // A bad call (exit 2) is fixed by the agent itself, and a person is not a failure (exit 3): no feedback there
     const unknown = JSON.parse((await cli(['tlks'])).stderr).error

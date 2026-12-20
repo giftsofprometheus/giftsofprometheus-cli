@@ -1,9 +1,8 @@
 // Sends one usage report of the CLI, then exits. The CLI starts it detached after a run and does not wait for it
 
-import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { installationId } from './installation.js'
 import { telemetryTarget } from './telemetry.js'
 
 const jobSchema = z.object({
@@ -18,8 +17,6 @@ const jobSchema = z.object({
 
 const credentialsSchema = z.object({ base: z.string(), token: z.string() })
 
-const clientSchema = z.object({ id: z.uuid() })
-
 /** The session of the same service, read from its file; anything else is no session */
 async function session(file: string, base: string): Promise<string | null> {
   try {
@@ -28,35 +25,6 @@ async function session(file: string, base: string): Promise<string | null> {
     return parsed.success && parsed.data.base === base ? parsed.data.token : null
   } catch {
     return null
-  }
-}
-
-/** The installation id of the CLI, created as the CLI creates it when there is none yet; null when the folder cannot be written */
-async function installation(file: string): Promise<string | null> {
-  const read = async () => {
-    try {
-      const parsed = clientSchema.safeParse(JSON.parse(await readFile(file, 'utf8')))
-
-      return parsed.success ? parsed.data.id : null
-    } catch {
-      return null
-    }
-  }
-
-  const found = await read()
-
-  if (found) return found
-
-  try {
-    const id = randomUUID()
-
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 })
-    // `wx`: a CLI that created the file meanwhile wins, and its id is read back
-    await writeFile(file, JSON.stringify({ id }), { mode: 0o600, flag: 'wx' })
-
-    return id
-  } catch {
-    return read()
   }
 }
 
@@ -77,7 +45,7 @@ async function main(signal: AbortSignal) {
 
   // The job is checked again: the session goes only to the telemetry path of the service it belongs to
   if (telemetryTarget(base)?.href !== url) return
-  const [token, client] = await Promise.all([session(credentials, base), installation(clientFile)])
+  const [token, client] = await Promise.all([session(credentials, base), installationId(clientFile)])
 
   // One try: a report that does not arrive is lost, never repeated
   await fetch(url, {

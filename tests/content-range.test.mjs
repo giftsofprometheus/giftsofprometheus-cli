@@ -35,7 +35,7 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
     if (request.url === '/api/knowledge/talks/panel') response.end(JSON.stringify({ id: 2, slug: 'panel' }))
     // A service before paragraphs ignores the request for them and sends the whole transcript, which the CLI then cuts
     else if (request.url?.startsWith('/api/knowledge/talks/panel/content') && !request.url.includes('part=outline')) response.end(JSON.stringify(content))
-    // The service answers an outline without the transcript (GOP-67); one before it ignores `part`
+    // The service answers an outline without the transcript; one before it ignores `part`
     else if (request.url === '/api/knowledge/talks/panel/content?part=outline')
       response.end(JSON.stringify(legacy ? content : { ...content, transcript: undefined, transcriptSegments: content.transcript.length }))
     else response.end(JSON.stringify({ recId: 'result', items: [] }))

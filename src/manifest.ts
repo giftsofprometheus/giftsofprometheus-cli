@@ -135,10 +135,10 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       stdin: ['text'],
     },
     feedback: {
-      signIn: 'none',
+      signIn: 'optional',
       examples: ["feedback --command 'talks search' -- 'An empty result for a Russian query did not say to try English'", 'feedback -'],
       readme:
-        'Сообщить проекту, где CLI подвёл агента: непонятная ошибка, нет нужного флага, странный результат. Анонимно, без сессии; в ошибке JSON с кодом 1 есть готовая команда',
+        'Сообщить проекту, где CLI подвёл агента: непонятная ошибка, нет нужного флага, странный результат. Без входа отзыв анонимный, со входом уходит с сессией: проект видит, чей он. В ошибке JSON о сбое CLI есть готовая команда',
       stdin: ['text'],
     },
     feed: { signIn: 'required', examples: ['feed'], readme: 'Подборка по вашему профилю' },

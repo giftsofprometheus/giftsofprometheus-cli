@@ -198,12 +198,27 @@ test('agent JSON: the page url is the one link of a talk, the video is videoUrl 
     assert.match(refused.message, /past the end of the talk, which is 1:00:00 long/)
     assert.match(refused.nextStep, /--from and --to in seconds/)
 
-    // The text form reads the segments
+    // The text form asks the service for the same stretch, so a --from past the end is refused the same way
     const text = await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '0:40', '--to', '1:30'], false, '--text')
 
-    assert.equal(asked.at(-1), '')
+    assert.equal(asked.at(-1), '?paragraphs=1&fromMs=40000&toMs=90000')
     assert.match(text.output, /three/)
     assert.doesNotMatch(text.output, /\btwo\b|\bfour\b/)
+
+    const textPast = await cli(['talks', 'content', 'memory-doesn-t-scale', '--from', '2:00:00'], false, '--text')
+
+    assert.equal(textPast.code, 2)
+
+    // The whole text in the text form still reads the segments
+    await cli(['talks', 'content', 'memory-doesn-t-scale'], false, '--text')
+    assert.equal(asked.at(-1), '')
+
+    // An outline is of the whole talk; minutes and seconds stop at 59
+    for (const args of [
+      ['--outline', '--from', '1:00'],
+      ['--from', '1:99'],
+    ])
+      assert.equal((await cli(['talks', 'content', 'memory-doesn-t-scale', ...args])).code, 2, args.join(' '))
 
     // An older service sends the segments: the stretch is cut from them as before, without paragraphs
     older = true

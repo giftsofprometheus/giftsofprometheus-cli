@@ -40,13 +40,16 @@ export type Poll<T> = { done: T } | { pending: true; slowDown?: boolean }
 
 export type WaitResult<T> = { done: T } | { expired: true } | { limit: true; interval: number }
 
+/** The last poll of all goes out this long before the expiry, after the one `LAST_POLL_MARGIN_MS` before it */
+export const FINAL_POLL_MARGIN_MS = 250
+
 /**
  * Polls until the person acts, the request expires, or the wait reaches `deadline` (a time, not a duration: the reads
- * before the wait count against it too); the first poll goes out at once and gets the deadline, so a slow one is cut
- * there. `interval` is in seconds and grows on `slow_down`; the result gives the last one back, so the next wait starts
- * with it. Expired means the request is past its expiry, or its last poll found it still pending. A limit is only the
- * wait's own `deadline`: when the request expires before it, the last poll goes out `LAST_POLL_MARGIN_MS` before the
- * expiry and the wait then ends expired, never as a limit a next wait could not continue.
+ * before the wait count against it too); the first poll goes out at once. Each poll gets the earlier of the deadline and
+ * the expiry, so a slow one is cut there. `interval` is in seconds and grows on `slow_down`; the result gives the last one
+ * back, so the next wait starts with it. A limit is only the wait's own `deadline`. When the request expires first, the
+ * last polls go out `LAST_POLL_MARGIN_MS` and `FINAL_POLL_MARGIN_MS` before the expiry, so a confirmation in its last
+ * seconds still counts, and a wait whose last poll was still pending ends expired only once the expiry has passed.
  */
 export async function waitFor<T>(options: {
   poll: (deadline: number) => Promise<Poll<T>>
@@ -58,12 +61,12 @@ export async function waitFor<T>(options: {
   onSlowDown?: (interval: number) => Promise<void>
 }): Promise<WaitResult<T>> {
   const now = options.now ?? Date.now
+  const { expiresAt, deadline } = options
   let interval = options.interval
-  let last = false
 
   // The first poll goes out at once: the person may have acted long before this wait started
   for (;;) {
-    const result = await options.poll(options.deadline)
+    const result = await options.poll(Math.min(deadline, expiresAt))
 
     if ('done' in result) return result
 
@@ -72,17 +75,24 @@ export async function waitFor<T>(options: {
       await options.onSlowDown?.(interval)
     }
 
-    if (last || now() >= options.expiresAt) return { expired: true }
+    const at = now()
 
-    if (now() + interval * 1000 > Math.min(options.deadline, options.expiresAt)) {
-      // The wait's own limit comes first: it ends here, and the next wait continues with the same request
-      if (options.deadline < options.expiresAt) return { limit: true, interval }
-      // The request ends first (a wait without a limit, or a longer one): one last poll just before its expiry, then it is expired
-      last = true
-      await options.sleep(Math.max(0, options.expiresAt - LAST_POLL_MARGIN_MS - now()))
+    if (at >= expiresAt) return { expired: true }
+
+    if (at + interval * 1000 <= Math.min(deadline, expiresAt)) {
+      await options.sleep(interval * 1000)
       continue
     }
 
-    await options.sleep(interval * 1000)
+    // The wait's own limit comes first: it ends here, and the next wait continues with the same request
+    if (deadline < expiresAt) return { limit: true, interval }
+
+    // The request ends first (a wait without a limit, or a longer one): the last polls just before its expiry
+    const final = [expiresAt - LAST_POLL_MARGIN_MS, expiresAt - FINAL_POLL_MARGIN_MS].find(time => time > at)
+
+    await options.sleep(Math.max(0, (final ?? expiresAt) - at))
+
+    // The last poll found it still pending and the expiry has now passed
+    if (final === undefined) return { expired: true }
   }
 }

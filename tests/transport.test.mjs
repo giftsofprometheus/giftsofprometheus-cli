@@ -12,6 +12,8 @@ const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 test('an answer that breaks off after its headers is a transport failure, never data or a fault of the CLI', async () => {
   // Requests of the read that breaks off once and then answers
   let cutOnce = 0
+  // Reads of a transcript, which the service counts: each POST that reached it
+  const contentPosts = { reset: 0, gateway: 0 }
 
   const server = createServer((request, response) => {
     request.resume()
@@ -34,6 +36,17 @@ test('an answer that breaks off after its headers is a transport failure, never 
           response.setHeader('Content-Type', 'application/json')
           response.end('{"items":[]}')
         }
+      } else if (path === '/api/knowledge/talks/reset' || path === '/api/knowledge/talks/gateway') {
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify({ id: 1, slug: path.split('/').at(-1) }))
+      } else if (path === '/api/knowledge/talks/reset/content') {
+        // The service took the POST and the connection dropped before the answer: it may have counted the read
+        contentPosts.reset += 1
+        request.socket.destroy()
+      } else if (path === '/api/knowledge/talks/gateway/content') {
+        contentPosts.gateway += 1
+        response.statusCode = 502
+        response.end('')
       } else if (path === '/api/knowledge/broken') {
         response.setHeader('Content-Type', 'application/json')
         response.end('<html>proxy</html>')
@@ -122,6 +135,13 @@ test('an answer that breaks off after its headers is a transport failure, never 
     assert.equal(stalled.code, 4, stalled.stderr)
     assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms`)
     assert.equal(JSON.parse(stalled.stdout).code, 'CODE-0001')
+
+    // A change whose request may have reached the service is sent once: a reset connection, a 502 of the proxy
+    for (const slug of ['reset', 'gateway']) {
+      const failed = await cli(['talks', 'content', slug])
+      assert.equal(failed.code, 1, failed.stderr)
+      assert.equal(contentPosts[slug], 1, slug)
+    }
 
     // A write with an unknown outcome and a read that marks messages read keep their advice, without an invitation to report the CLI
     for (const args of [['suggest', 'More talks on evals'], ['inbox']]) {

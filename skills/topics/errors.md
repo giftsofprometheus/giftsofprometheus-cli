@@ -6,7 +6,7 @@ surfaces: cli
 
 # Errors and exit codes
 
-In JSON mode stdout holds the result. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty; `status` is the HTTP status of the service's answer, or the exit code for an error of the call itself. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `feedback`. A sign-in that ended without the account is the one exception: `login --wait`, and `login --start` after the user declined the code, print `{"signedIn":false,"status","message"}` on stdout with exit 1 and nothing on stderr (topic `sign-in`).
+In JSON mode stdout holds the result. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty; `status` is the HTTP status of the service's answer, or the exit code for an error of the call itself. `feedback` is present on failures of the CLI itself (an exception, an answer it cannot read, a 5xx without a code), never on an answer the service explains with a code: see topic `feedback`. A sign-in that ended without the account is the one exception: `login --wait`, and `login --start` after the user declined the code, print `{"signedIn":false,"status","message"}` on stdout with exit 1 and nothing on stderr (topic `sign-in`).
 
 The exit code says who acts next:
 
@@ -21,4 +21,4 @@ The exit code says who acts next:
 
 ## After a failure
 
-The CLI repeats a request twice by itself after a connection failure or a 502, 503 or 504 from the proxy, except where the service may have acted already (`suggest`, `feedback`, `inbox`, `share create`). When a read still fails with "The service is temporarily unavailable", "The service is unreachable" or "The answer of the service broke off", tell the user in one line, wait a minute and try once more before you stop. A change whose answer was lost may have taken effect: never send `suggest` or `feedback` again (tell the user the editor may have it already), check `share list` before another `share create`, and repeat any other change once.
+The CLI repeats a read twice by itself after a connection failure or a 502, 503 or 504 from the proxy; a change only when it surely never reached the service, and `suggest`, `feedback`, `inbox` and `share create` never. When a read still fails with "The service is temporarily unavailable", "The service is unreachable" or "The answer of the service broke off", tell the user in one line, wait a minute and try once more before you stop. A change whose answer was lost may have taken effect: never send `suggest` or `feedback` again (tell the user the editor may have it already), check `share list` before another `share create`, and repeat any other change once.

@@ -53,7 +53,7 @@ export const talkSchema = z.object({
   topics: z.array(z.object({ title: z.string() })).default([]),
   event: z.object({ name: z.string() }).nullish(),
   durationMs: z.number().nullish(),
-  publication: z.object({ url: z.string().nullish() }).nullish(),
+  publication: z.object({ url: z.string().nullish(), availability: z.string().optional() }).nullish(),
   reason: z.string().nullish(),
   bookmarked: z.boolean().nullish(),
   // The site page of the talk from the service, with the recId of the list when it has one; an older service sends none
@@ -211,7 +211,8 @@ export function talkDetails(context: Context, talk: Talk) {
   if (talk.description) lines.push('', clean(talk.description))
   lines.push('', `${dim('Page:')}  ${talkUrl(context, talk)}`)
 
-  if (talk.publication?.url) lines.push(`${dim('Video:')} ${printable(talk.publication.url)}`)
+  // A video that no longer plays is not offered, as in JSON
+  if (talk.publication?.url && talk.publication.availability !== 'unavailable') lines.push(`${dim('Video:')} ${printable(talk.publication.url)}`)
 
   return lines.join('\n')
 }
@@ -386,10 +387,17 @@ export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
   return lines.join('\n')
 }
 
-export const loginPromptSchema = z.object({ verificationUrl: z.string(), userCode: z.string(), expiresIn: z.number(), nextStep: z.string().optional() })
+export const loginPromptSchema = z.object({
+  verificationUrl: z.string(),
+  userCode: z.string(),
+  expiresIn: z.number(),
+  nextStep: z.string().optional(),
+  message: z.string().optional(),
+})
 
 export function loginPrompt(context: Context, value: z.infer<typeof loginPromptSchema>) {
   return [
+    ...(value.message ? [printable(value.message)] : []),
     `Open ${value.verificationUrl}`,
     `and confirm the code ${bold(value.userCode)} within ${Math.ceil(value.expiresIn / 60)} min.`,
     value.nextStep ? `Next: ${printable(value.nextStep)}` : `Then run: ${context.launcher} login --wait`,
