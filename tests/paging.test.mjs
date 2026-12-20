@@ -37,6 +37,7 @@ test('lists give the next page in JSON, null on the last, and the command for it
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
         },
         timeout: 10000,

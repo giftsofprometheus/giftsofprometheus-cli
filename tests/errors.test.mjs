@@ -32,6 +32,7 @@ async function cli(base, args, json = true) {
         GIFTSOFPROMETHEUS_URL: base,
         XDG_CONFIG_HOME: config,
         GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+        GOP_NO_TELEMETRY: '1',
         GIFTSOFPROMETHEUS_NO_BROWSER: '1',
         GOP_OUTPUT: 'text',
       },
@@ -220,7 +221,7 @@ test('Ctrl-C exits with 130', async () => {
 
     const code = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [executable, '--json', 'talks', 'list'], {
-        env: { ...process.env, GIFTSOFPROMETHEUS_URL: server.base, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' },
+        env: { ...process.env, GIFTSOFPROMETHEUS_URL: server.base, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_NO_TELEMETRY: '1' },
         timeout: 10000,
       })
 
@@ -275,7 +276,7 @@ test('login --wait after the login finished elsewhere says signed in', async () 
 
     const result = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [executable, '--json', 'login', '--wait'], {
-        env: { ...process.env, GIFTSOFPROMETHEUS_URL: server.base, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' },
+        env: { ...process.env, GIFTSOFPROMETHEUS_URL: server.base, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_NO_TELEMETRY: '1' },
         timeout: 10000,
       })
 

@@ -4,6 +4,7 @@ import type { Command, Option } from 'commander'
 import { z } from 'zod'
 import { EXIT_BY_CODE, EXIT_TABLE } from './exit.js'
 import type { Output } from './output.js'
+import { TELEMETRY_ERRORS } from './telemetry.js'
 
 /** Whether a command needs the user's account: `required` fails with exit 3 without it, `optional` works for a guest and gives more with it */
 /** `path`: the command reaches several endpoints, and the endpoint decides (`request`) */
@@ -261,6 +262,8 @@ export function buildManifest(program: Command, version: string, output: Output,
       { name: 'GOP_AGENT', description: '0 turns the agent detection off, 1 turns it on' },
       { name: 'GIFTSOFPROMETHEUS_URL', description: 'the service address; plain HTTP only for localhost' },
       { name: 'NO_COLOR', description: 'any value turns bold and dim text off' },
+      { name: 'GOP_NO_TELEMETRY', description: '1 turns the usage report of every run off' },
+      { name: 'DO_NOT_TRACK', description: '1 turns the usage report of every run off' },
     ],
     globalOptions: options(program, []),
     commands: runnable(program).map(command => {
@@ -395,4 +398,25 @@ export function replaceGenerated(document: string, name: string, body: string): 
   if (from < 0 || to < from) return null
 
   return `${document.slice(0, from + start.length)}\n${body}\n${document.slice(to)}`
+}
+
+export const namesManifestSchema = z.object({
+  version: z.string(),
+  globalOptions: z.array(z.object({ name: z.string() })),
+  commands: z.array(z.object({ name: z.string(), options: z.array(z.object({ name: z.string() })) })),
+})
+
+const bare = (option: { name: string }) => option.name.replace(/^-+/, '')
+
+/**
+ * `skills/commands.json`: the names the usage report may carry, from the manifest of `commands`. The service syncs it
+ * and turns any other command, option or error into a fixed label, so a report never brings a word of its own.
+ */
+export function telemetryNames(manifest: z.infer<typeof namesManifestSchema>) {
+  return {
+    version: manifest.version,
+    globalOptions: manifest.globalOptions.map(bare).filter(name => name !== 'version'),
+    commands: Object.fromEntries(manifest.commands.map(command => [command.name, command.options.map(bare)])),
+    errors: [...TELEMETRY_ERRORS],
+  }
 }

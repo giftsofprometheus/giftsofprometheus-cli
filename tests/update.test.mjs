@@ -36,6 +36,7 @@ function cli(home, cwd, args, env = {}) {
         GIFTSOFPROMETHEUS_URL: 'http://127.0.0.1:9',
         CI: '',
         GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '',
+        GOP_NO_TELEMETRY: '1',
         ...env,
       },
       timeout: 10_000,
@@ -212,7 +213,10 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
       JSON.parse((await cli(home, project, ['doctor'])).stdout).skills.map(s => s.status),
       ['current', 'current', 'linked']
     )
-    assert.doesNotMatch((await cli(home, project, ['onboarding', 'react', '1=like'], { GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' })).stderr, /Update:/)
+    assert.doesNotMatch(
+      (await cli(home, project, ['onboarding', 'react', '1=like'], { GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_NO_TELEMETRY: '1' })).stderr,
+      /Update:/
+    )
   } finally {
     await rm(home, { recursive: true, force: true })
   }

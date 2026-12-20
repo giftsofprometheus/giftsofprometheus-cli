@@ -16,6 +16,7 @@ import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, r
 import { living, pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
+import { invocation, NO_TELEMETRY_FLAG, sendDetached, TELEMETRY_TIMEOUT_MS, telemetryOffBy, telemetryTarget, type TelemetryReport } from './telemetry.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
 
@@ -260,14 +261,8 @@ async function request(
   body?: unknown,
   authenticated = true,
   // An optional report (`skill personalize`) waits briefly and never repeats. `deadline` is the end of a wait for a person:
-  // the request and its repeats stop there, so `--timeout` bounds the whole wait. `anonymous` sends nothing that ties the
-  // request to the user: no session, no installation id, no topics of the skill
-  {
-    timeoutMs = 30_000,
-    retry = true,
-    deadline = Infinity,
-    anonymous = false,
-  }: { timeoutMs?: number; retry?: boolean; deadline?: number; anonymous?: boolean } = {}
+  // the request and its repeats stop there, so `--timeout` bounds the whole wait
+  { timeoutMs = 30_000, retry = true, deadline = Infinity }: { timeoutMs?: number; retry?: boolean; deadline?: number } = {}
 ): Promise<unknown> {
   if (!path.startsWith('/') || path.includes('\\'))
     throw new UsageError(`Invalid API path: pass a full path starting with ${publicApi.join(', ')}, e.g. /api/knowledge/profile`)
@@ -278,14 +273,14 @@ async function request(
     throw new UsageError(`Path must start with ${publicApi.join(', ')}`)
 
   if (target.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
-  const credential = authenticated && !anonymous ? await stored() : null
+  const credential = authenticated ? await stored() : null
   const headers = new Headers({ 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` })
 
   if (credential) headers.set('Authorization', `Bearer ${credential.token}`)
-  const installation = anonymous ? null : await installationId()
+  const installation = await installationId()
 
   if (installation) headers.set('X-Client-Id', installation)
-  const tail = anonymous ? null : await skillTailHeader()
+  const tail = await skillTailHeader()
 
   if (tail) headers.set('X-Skill-Tail', tail)
 
@@ -678,10 +673,20 @@ const SIGN_IN_STEPS =
 
 const interactive = () => !jsonMode() && personAtTerminal(process.env, Boolean(process.stdin.isTTY), Boolean(process.stderr.isTTY))
 
+// The exit code of the run before `--no-fail`, for the usage report
+let runExit: ExitCode = EXIT.ok
+
 /** The exit code of the run, softened by `--no-fail`; the last call wins */
 function exit(code: ExitCode) {
+  runExit = code
   process.exitCode = softened(code, program.opts<{ fail?: boolean }>().fail === false)
 }
+
+// How many results a search found, for the usage report; its query is never reported
+let searchResults: number | undefined
+
+// Why the run failed, for the usage report: a code of the service or of the CLI, never a message
+let runError: string | undefined
 
 // A result that is not an error but needs a person (3) or is still waiting (4): set by the command, applied after its output
 let resultExit: ExitCode = EXIT.ok
@@ -778,6 +783,7 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
 
       const exitCode = exitFor(status, code)
 
+      runError = e instanceof TransportError ? 'network' : (code ?? 'failed')
       printError({
         message,
         status,
@@ -1569,6 +1575,7 @@ program
   .addOption(new Option('-o, --output <mode>', 'output mode').choices(OUTPUT_MODES).env('GOP_OUTPUT'))
   .option('--no-fail', 'exit 0 instead of 1, 3 or 4, for CI; the error is printed as usual')
   .option('--raw', "print the service's answer as it came, without the CLI's processing; a result the CLI builds itself prints as JSON")
+  .option(NO_TELEMETRY_FLAG, 'send no usage report of this run; GOP_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turn it off for every run')
 
 program
   .command('login')
@@ -1667,6 +1674,8 @@ program
           skills: skills.map(skill => ({ path: skill.path, status: skill.status, version: skill.version })),
           // The output mode and why: an agent that gets text, or a person who gets JSON, sees what to change
           output: output(),
+          // Whether this run's usage report is sent, and what turned it off
+          telemetry: telemetryState(),
           nextStep: !reachable
             ? 'Check GIFTSOFPROMETHEUS_URL and server availability'
             : !authenticated
@@ -1713,6 +1722,9 @@ program
 
         const result = await request(`/api/knowledge/passages?${params}`)
         const empty = emptyPassages.safeParse(result).success
+        const found = z.object({ items: z.array(z.unknown()) }).safeParse(result)
+
+        searchResults = found.success ? found.data.items.length : undefined
         const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
         if (stopSearching(seen)) hint(repeatHint(seen), null)
@@ -1915,6 +1927,8 @@ withFilters(
       )
 
       const page = weakPage.safeParse(result)
+
+      searchResults = page.success ? page.data.total : undefined
       const useful = page.success && page.data.total > 0 && page.data.weak !== true
       const seen = await rememberSearch('talks', [query, options.page, filterParams(options)].join(' | '), useful)
 
@@ -2810,7 +2824,7 @@ const FEEDBACK_PLACEHOLDER = '<what went wrong and what you expected>'
 program
   .command('feedback')
   .description(
-    'Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Anonymous: sends no session and nothing of the user; a JSON error of the CLI carries a ready feedback command'
+    "Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Sent with the user's session when signed in, so the project sees whose it is; keep the user's data out of the text. A JSON error of the CLI carries a ready feedback command"
   )
   .argument('<text...>', 'what went wrong and what was expected, 3-2000 characters; - reads it from stdin')
   .option('--command <command>', 'the command that failed, e.g. "talks search"')
@@ -2831,13 +2845,13 @@ program
 
         const agent = detectedAgent()
 
-        // Anonymous: no session, so the project never learns whose agent wrote it. Never repeated, so it arrives once
+        // With the session when signed in: the project sees whose it is, and the member's daily limit applies. Never repeated, so it arrives once
         return request(
           '/api/knowledge/feedback',
           'POST',
           { text: input.data.text, ...(input.data.command ? { command: input.data.command } : {}), version, ...(agent ? { agent } : {}) },
-          false,
-          { retry: false, anonymous: true }
+          true,
+          { retry: false }
         ).catch(e => {
           // A service from before feedback: the path is unknown there, and a repeat cannot help
           if (e instanceof ApiError && e.status === 404)
@@ -3190,7 +3204,11 @@ skill
 
         if (!topicQueryWords(joined).length) throw new UsageError('skill search needs a word of two or more letters', `${cmd()} skill topics`)
 
-        return { query: joined, ...searchTopics(topics, joined) }
+        const found = searchTopics(topics, joined)
+
+        searchResults = found.topics.length
+
+        return { query: joined, ...found }
       },
       view(text.skillSearchSchema, value => text.skillSearch(context, value))
     )
@@ -3377,23 +3395,106 @@ program.hook('preAction', (_, action) => {
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
 
-// Ctrl-C ends the run at once; a wait for a person stays on the service and continues with --wait
-process.on('SIGINT', () => process.exit(EXIT.interrupted))
+/**
+ * The usage report of this run (README, «Телеметрия»): the command path, the exit code before `--no-fail` and the code of
+ * the failure, the time, the names of the options given, the version, the agent and the output mode, the OS and the
+ * Node.js major, the number of results of a search. Never a value, a query, a slug, a path or a message. Sent by a
+ * detached process, so the command never waits for it; nothing is sent with --no-telemetry, GOP_NO_TELEMETRY or
+ * DO_NOT_TRACK, or to a service without HTTPS outside localhost. Once per run, Ctrl-C included.
+ */
+function reportRun() {
+  const args = process.argv.slice(2)
+
+  if (reported || telemetryOffBy(process.env, args)) return
+  reported = true
+  const target = telemetryTarget(base)
+
+  if (!target) return
+  const called = invocation(program, args)
+  // A call commander refused parsed no options: its output flag is taken from the arguments
+  const flag = called.options.includes('json') ? 'json' : called.options.includes('text') ? 'text' : undefined
+  const shown = resolvedOutput ?? resolveOutput(flag, process.env, Boolean(process.stdout.isTTY))
+
+  const report: TelemetryReport = {
+    event: 'cli_command',
+    command: currentCommand ?? called.command,
+    exitCode: runExit,
+    ...(runExit !== EXIT.ok && runError ? { error: runError } : {}),
+    durationMs: Math.round(finishedMs ?? performance.now()),
+    options: called.options,
+    version,
+    agent: shown.agent,
+    output: shown.mode,
+    os: process.platform,
+    node: Number(process.versions.node.split('.')[0]),
+    ...(searchResults === undefined ? {} : { results: searchResults }),
+  }
+
+  sendDetached({
+    url: target.href,
+    headers: { 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` },
+    body: JSON.stringify(report),
+    credentials,
+    clientFile,
+    base,
+    timeoutMs: TELEMETRY_TIMEOUT_MS,
+  })
+}
+
+/** Whether the usage report is sent, and what turned it off */
+function telemetryState() {
+  const off = telemetryOffBy(process.env, process.argv.slice(2)) ?? (telemetryTarget(base) ? null : 'GIFTSOFPROMETHEUS_URL')
+
+  return { on: off === null, ...(off ? { offBy: off } : {}) }
+}
+
+// Sent once: Ctrl-C may come after the report of a finished run
+let reported = false
+
+// When the command ended, before the daily update check, which is not part of its time
+let finishedMs: number | undefined
+
+// --help and --version are not reported: they run no command
+let unreported = false
+
+// Ctrl-C ends the run at once; a wait for a person stays on the service and continues with --wait. The report starts
+// before the exit: it is a detached process, so the exit does not wait for it
+process.on('SIGINT', () => {
+  runExit = EXIT.interrupted
+  finishedMs ??= performance.now()
+
+  if (!unreported) reportRun()
+  process.exit(EXIT.interrupted)
+})
 
 program
   .parseAsync()
   // Not after an error, a person needed (3) or a wait still pending (4): the run already said what comes next
-  .then(() => (skipNotice || failed || resultExit !== EXIT.ok ? undefined : updateNotice()))
+  .then(() => {
+    finishedMs ??= performance.now()
+
+    return skipNotice || failed || resultExit !== EXIT.ok ? undefined : updateNotice()
+  })
   .catch(e => {
+    finishedMs ??= performance.now()
     const thrown = z.object({ code: z.string() }).safeParse(e)
     const thrownCode = thrown.success ? thrown.data.code : ''
 
-    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') return
+    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') {
+      unreported = true
+
+      return
+    }
+
     const commander = thrownCode.startsWith('commander.')
     const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
+
+    runError = commander ? thrownCode.slice('commander.'.length) : e instanceof ApiError && e.code ? e.code : 'failed'
     const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
 
     // A person already read commander's own message with the usage line
     if (jsonMode() || !commander) printError({ message, status: usage ? EXIT.usage : EXIT.error, ...(usage ? { code: USAGE_CODE } : {}) })
     exit(usage ? EXIT.usage : EXIT.error)
   })
+  .then(() => (unreported ? undefined : reportRun()))
+  .catch(() => {})

@@ -53,6 +53,7 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
           // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
           GOP_OUTPUT: 'text',

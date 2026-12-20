@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { COMMAND_META, readmeTable, replaceGenerated, skillReference } from '../dist/manifest.js'
+import { COMMAND_META, readmeTable, replaceGenerated, skillReference, telemetryNames } from '../dist/manifest.js'
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
@@ -12,7 +12,7 @@ const root = new URL('../', import.meta.url)
 const run = (args, env = {}) =>
   spawnSync(process.execPath, [executable, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', ...env },
+    env: { ...process.env, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_NO_TELEMETRY: '1', ...env },
     timeout: 10000,
   })
 
@@ -71,6 +71,15 @@ test('the README table and the reference of the skill are what the manifest gene
     const text = await readFile(new URL(file, root), 'utf8')
     assert.equal(replaceGenerated(text, 'commands', body), text, `${file} is out of date: run pnpm commands:docs`)
   }
+})
+
+test('skills/commands.json holds the names the usage report may carry (pnpm commands:docs)', async () => {
+  const names = JSON.parse(await readFile(new URL('skills/commands.json', root), 'utf8'))
+
+  assert.deepEqual(names, telemetryNames(manifest), 'skills/commands.json is out of date: run pnpm commands:docs')
+  assert.ok(names.commands['talks search'].includes('page'))
+  assert.ok(names.globalOptions.includes('no-telemetry'))
+  assert.ok(names.errors.includes('unknownOption'))
 })
 
 test('commands has a text form and every command shows its examples under --help', () => {
