@@ -600,7 +600,7 @@ export function share(value: z.infer<typeof shareSchema>) {
     `${value.status === 'draft' ? 'Draft (only you can open it)' : `Published, ${ACCESS.get(value.visibility) ?? printable(value.visibility)}`}: ${printable(value.url)}`,
   ]
 
-  if (value.expiresAt) lines.push(dim(`Deleted on ${value.expiresAt.slice(0, 10)} unless published`))
+  if (value.expiresAt) lines.push(dim(`Deleted on ${printable(value.expiresAt.slice(0, 10))} unless published`))
 
   if (value.talks) lines.push(dim(`Cites ${value.talks} catalog talk${value.talks === 1 ? '' : 's'}`))
 
@@ -626,7 +626,7 @@ export function shareList(value: z.infer<typeof shareListSchema>, empty: string)
   return value.items
     .map(
       item =>
-        `${bold(printable(item.title))}\n  ${item.status === 'draft' ? 'draft' : printable(item.visibility)} · ${printable(item.url)} · ${item.updatedAt.slice(0, 10)}`
+        `${bold(printable(item.title))}\n  ${item.status === 'draft' ? 'draft' : printable(item.visibility)} · ${printable(item.url)} · ${printable(item.updatedAt.slice(0, 10))}`
     )
     .join('\n')
 }

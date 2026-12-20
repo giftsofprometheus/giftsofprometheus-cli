@@ -424,6 +424,12 @@ async function bodyWithin(response: Response, signal: AbortSignal): Promise<stri
   const stop = () => reader.cancel(signal.reason).catch(() => {})
   let text = ''
 
+  // A signal that fired before the read gets no abort event: the reader is cancelled here
+  if (signal.aborted) {
+    await stop()
+    throw signal.reason
+  }
+
   signal.addEventListener('abort', stop, { once: true })
 
   try {
@@ -1830,7 +1836,7 @@ const searchKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim
 
 /**
  * Records a search in the history of this machine and says whether the same one ran in the last 30 minutes, how many
- * searches in a row, this one included, found nothing useful, and how many ran in the last two minutes. Under a lock, so
+ * searches in a row, this one included, found nothing useful, and how many ran in the last `BURST_MS`. Under a lock, so
  * searches run in parallel each see the others. The history is a convenience: a failure to read or write it, or a busy
  * lock, is no error.
  */
