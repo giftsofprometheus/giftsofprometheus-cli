@@ -332,7 +332,7 @@ test('hints name the launcher that ran the CLI for a person; --json keeps the pl
     )
     assert.equal(
       (await bunx.cli(['--json', 'talks', 'get', 'agents-building-agents'])).stderr,
-      'Next: the full transcript — giftsofprometheus talks content agents-building-agents (asks you to sign in in the browser first)\n'
+      "Next: the full transcript — giftsofprometheus talks content agents-building-agents (asks the user to sign in in the browser first). Until then `description` is all there is: the site's summary of the talk, not the speakers' words.\n"
     )
   } finally {
     await bunx.close()

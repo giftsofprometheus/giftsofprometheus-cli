@@ -73,7 +73,9 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
 
     const whole = await cli(['talks', 'content', 'panel'])
-    assert.deepEqual(whole.data, content)
+    const { next, ...served } = whole.data
+    assert.deepEqual(served, content)
+    assert.match(next[0], /^similar talks/)
 
     const stretch = await cli(['talks', 'content', 'panel', '--from', '1:30', '--to', '150'])
     assert.equal(stretch.code, 0)

@@ -204,7 +204,7 @@ export function talkDetails(context: Context, talk: Talk) {
 
   if (details) lines.push(dim(printable(details)))
 
-  for (const s of talk.speakers) lines.push(dim(printable([s.name, s.jobTitle, s.organization].filter(Boolean).join(', '))))
+  for (const s of talk.speakers) lines.push(dim(printable([s.name, s.jobTitle, s.organization ?? 'company not listed'].filter(Boolean).join(', '))))
 
   if (talk.topics.length) lines.push(dim(`Topics: ${printable(talk.topics.map(t => t.title).join(', '))}`))
 
@@ -227,7 +227,7 @@ export const outlineSchema = contentBase.extend({ transcriptSegments: z.number()
 /** Transcript lines with a heading where each chapter starts; an outline lists the chapters only */
 export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof outlineSchema>) {
   const lines = [bold(printable(value.title))]
-  const names = value.speakers.map(s => [s.name, s.jobTitle, s.organization].filter(Boolean).join(', '))
+  const names = value.speakers.map(s => [s.name, s.jobTitle, s.organization ?? 'company not listed'].filter(Boolean).join(', '))
 
   if (names.length) lines.push(dim(printable(names.join('; '))))
 

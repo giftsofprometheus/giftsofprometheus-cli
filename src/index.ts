@@ -67,6 +67,12 @@ const SEARCHES_TTL_MS = 30 * 60_000
 // Fruitless searches in a row after which the hint says to stop
 const FRUITLESS_RUN = 6
 
+// Searches within this window are one burst, useful or not: agents ran five or more in parallel for one question
+const BURST_MS = 2 * 60_000
+
+// Searches in a burst, this one included, after which the hint says to answer from what was found
+const BURST_RUN = 5
+
 const searchesSchema = z.object({
   base: z.string(),
   entries: z.array(z.object({ kind: z.enum(['talks', 'ask']), key: z.string().max(1000), at: z.number(), useful: z.boolean() })).max(SEARCHES_MAX),
@@ -591,12 +597,66 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
   if (program.opts<{ raw?: boolean }>().raw)
     // The answer as the service sent it; a terminal still gets DEL and C1 escaped. A result the CLI builds itself stays its JSON
     console.log(raw === undefined ? JSON.stringify(value) : process.stdout.isTTY ? escapeC1(raw) : raw)
-  else console.log(json ? JSON.stringify(value) : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2))))
+  else
+    console.log(
+      json ? JSON.stringify(withNext(agentView(value), hints)) : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2)))
+    )
 
   for (const line of hints.splice(0)) {
     if (json) console.error(line.json)
     else if (line.human !== null) console.error(text.dim(line.human))
   }
+}
+
+/**
+ * The hints of a JSON result also in it, as `next`: an agent that drops stderr (`2>/dev/null`) still reads them. They
+ * stay on stderr too, where older skills look for them.
+ */
+function withNext(value: unknown, lines: ReadonlyArray<{ json: string }>) {
+  const record = listShape.safeParse(value)
+
+  if (!record.success || Array.isArray(value) || !lines.length) return value
+
+  return { ...record.data, next: lines.map(line => line.json.replace(/^Next: /, '')) }
+}
+
+const speakerShape = z.object({ organization: z.string().nullish() }).loose()
+
+/**
+ * A result as an agent reads it in JSON (`--raw` keeps the answer of the service): the page `url` is the one link of a
+ * talk, without the video address and the API path of its content (`talks get` names the video `videoUrl`); a speaker
+ * without a company says so; passages and transcript paragraphs come without the site's summary of the talk next to them,
+ * whose numbers are not the speakers' words; paragraphs replace the segments they are made of.
+ */
+function agentView(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(agentView)
+  const record = listShape.safeParse(value)
+
+  if (!record.success) return value
+  const view = new Map(Object.entries(record.data).map(([key, field]) => [key, agentView(field)]))
+
+  if (z.string().safeParse(view.get('url')).success && (view.has('publication') || view.has('contentUrl'))) {
+    view.delete('publication')
+    view.delete('contentUrl')
+  }
+
+  if (Array.isArray(view.get('paragraphs'))) view.delete('transcript')
+  const talk = listShape.safeParse(view.get('talk'))
+
+  if (Array.isArray(view.get('passages')) && talk.success) view.set('talk', { ...talk.data, description: undefined })
+  const speakers = view.get('speakers')
+
+  if (Array.isArray(speakers))
+    view.set(
+      'speakers',
+      speakers.map(speaker => {
+        const known = speakerShape.safeParse(speaker)
+
+        return known.success && !known.data.organization ? { ...known.data, organization: null, organizationNote: 'no company in the data' } : speaker
+      })
+    )
+
+  return Object.fromEntries(view)
 }
 
 // What an agent must do on 401. It is in the error itself, so an agent without the skill also knows to sign the user in
@@ -1237,7 +1297,13 @@ async function login(options: { start?: boolean; wait?: boolean; timeout?: strin
 
     if (!device) throw new UsageError(`No pending login: run ${cmd()} login --start first`)
 
-    return waitLogin(device, deadline)
+    // Declined or expired is an outcome of the wait, not a failure of the CLI: it comes on stdout like the others, with exit 1
+    return waitLogin(device, deadline).catch(e => {
+      if (!(e instanceof ApiError && (e.code === 'login_denied' || e.code === 'login_expired'))) throw e
+      resultExit = EXIT.error
+
+      return signInOutcome(e.code)
+    })
   }
 
   // An agent, or a reader of JSON, cannot show the code while this run waits: a plain login returns it like --start
@@ -1346,8 +1412,27 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
   }
 }
 
+/** What `login --wait` prints when the user declined the sign-in or its code expired: `message` is said to the user */
+function signInOutcome(code: 'login_denied' | 'login_expired') {
+  const denied = code === 'login_denied'
+
+  return {
+    signedIn: false,
+    status: denied ? 'denied' : 'expired',
+    code,
+    message: denied
+      ? 'You declined the sign-in in the browser, so I continue without your account.'
+      : 'The sign-in code expired before you confirmed it, so I continue without your account.',
+    nextStep: `Say message to the user in their language and continue without the account. Start a new sign-in with ${cmd()} login --start only if they ask.`,
+  }
+}
+
+const signInOutcomeSchema = z.object({ signedIn: z.literal(false), message: z.string() })
+
 /** The device code expired on the service: the wait ends without a session */
 class LoginExpired extends Error {}
+
+const videoShape = z.object({ url: z.string().nullish() }).loose()
 
 async function resolveTalk(value: string) {
   return checked(
@@ -1453,6 +1538,9 @@ program
       const prompt = text.loginPromptSchema.safeParse(value)
 
       if (prompt.success) return text.loginPrompt(context, prompt.data)
+      const outcome = signInOutcomeSchema.safeParse(value)
+
+      if (outcome.success) return printable(outcome.data.message)
 
       return view(text.pendingSchema, text.pending)(value) ?? view(text.signedInSchema, text.signedIn)(value)
     })
@@ -1600,29 +1688,41 @@ const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
 const emptyAskHint = () =>
   `Next: no transcript passage matches. Do not repeat the search with new wordings of the same question. For a name, a title or a conference use ${cmd()} talks search, as passages may miss them. Otherwise tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`
 
-type SearchSeen = { repeated: boolean; minutesAgo: number; fruitless: number }
+type SearchSeen = { repeated: boolean; minutesAgo: number; fruitless: number; recent: number }
 
 const searchKey = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 1000)
 
 /**
- * Records a search in the history of this machine and says whether the same one ran in the last 30 minutes and how many
- * searches in a row, this one included, found nothing useful. The history is a convenience: a failure to read or write it
- * is no error.
+ * Records a search in the history of this machine and says whether the same one ran in the last 30 minutes, how many
+ * searches in a row, this one included, found nothing useful, and how many ran in the last two minutes. Under a lock, so
+ * searches run in parallel each see the others. The history is a convenience: a failure to read or write it, or a busy
+ * lock, is no error.
  */
 async function rememberSearch(kind: 'talks' | 'ask', query: string, useful: boolean): Promise<SearchSeen> {
-  const now = Date.now()
-  const key = searchKey(query)
-  const entries = ((await readState(searchesFile, searchesSchema))?.entries ?? []).filter(entry => now - entry.at < SEARCHES_TTL_MS && entry.at <= now)
-  const earlier = entries.findLast(entry => entry.kind === kind && entry.key === key)
-  const all = [...entries, { kind, key, at: now, useful }].slice(-SEARCHES_MAX)
-  const lastUseful = all.findLastIndex(entry => entry.useful)
+  const record = async (): Promise<SearchSeen> => {
+    const now = Date.now()
+    const key = searchKey(query)
+    const entries = ((await readState(searchesFile, searchesSchema))?.entries ?? []).filter(entry => now - entry.at < SEARCHES_TTL_MS && entry.at <= now)
+    const earlier = entries.findLast(entry => entry.kind === kind && entry.key === key)
+    const all = [...entries, { kind, key, at: now, useful }].slice(-SEARCHES_MAX)
+    const lastUseful = all.findLastIndex(entry => entry.useful)
 
-  await saveJson(searchesFile, { base, entries: all }).catch(() => {})
+    await saveJson(searchesFile, { base, entries: all }).catch(() => {})
 
-  return { repeated: Boolean(earlier), minutesAgo: earlier ? Math.floor((now - earlier.at) / 60_000) : 0, fruitless: useful ? 0 : all.length - 1 - lastUseful }
+    return {
+      repeated: Boolean(earlier),
+      minutesAgo: earlier ? Math.floor((now - earlier.at) / 60_000) : 0,
+      fruitless: useful ? 0 : all.length - 1 - lastUseful,
+      recent: all.filter(entry => now - entry.at < BURST_MS).length,
+    }
+  }
+
+  return withLock(`${searchesFile}.lock`, record).catch(() => ({ repeated: false, minutesAgo: 0, fruitless: 0, recent: 0 }))
 }
 
-const stopSearching = (seen: SearchSeen) => seen.repeated || seen.fruitless >= FRUITLESS_RUN
+const burst = (seen: SearchSeen) => seen.recent >= BURST_RUN
+
+const stopSearching = (seen: SearchSeen) => seen.repeated || seen.fruitless >= FRUITLESS_RUN || burst(seen)
 
 /** The JSON of a search says that it repeats a recent one or ends a run of fruitless ones; --raw keeps the body as it came */
 function withSearchFacts(result: unknown, seen: SearchSeen) {
@@ -1634,11 +1734,15 @@ function withSearchFacts(result: unknown, seen: SearchSeen) {
     ...shape.data,
     ...(seen.repeated ? { repeated: true } : {}),
     ...(seen.fruitless >= FRUITLESS_RUN ? { fruitlessSearches: seen.fruitless } : {}),
+    ...(burst(seen) ? { recentSearches: seen.recent } : {}),
   })
 }
 
-/** The hint after a repeated search or a run of fruitless ones, instead of the hints that suggest searching again */
+/** The hint after a repeated search, a run of fruitless ones or a burst, instead of the hints that suggest searching again */
 function repeatHint(seen: SearchSeen) {
+  if (!seen.repeated && seen.fruitless < FRUITLESS_RUN)
+    return `Next: this is search ${seen.recent} in the last ${BURST_MS / 60_000} minutes. Stop searching and answer from the results already found; if none fits, tell the user the catalog has no talk on it and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>').`
+
   const what = seen.repeated
     ? `this exact search already ran ${seen.minutesAgo ? `${seen.minutesAgo} min ago` : 'a moment ago'} and returns the same results`
     : `the last ${seen.fruitless} searches found nothing useful`
@@ -1668,7 +1772,15 @@ function seconds(value: string) {
   return value.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 }
 
-const contentShape = z.object({ transcript: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
+// `paragraphs`: the service joins the segments into paragraphs with a ready link to each start; an older one sends none
+const contentShape = z
+  .object({ transcript: z.array(z.object({ startMs: z.number() }).loose()), paragraphs: z.array(z.object({ startMs: z.number() }).loose()).optional() })
+  .loose()
+
+/** Paragraphs that overlap `[from, to)` milliseconds: one that starts before `from` and runs into it holds its first words */
+function overlapping<T extends { startMs: number }>(paragraphs: T[], from: number, to: number): T[] {
+  return paragraphs.filter((paragraph, index) => paragraph.startMs < to && (paragraphs[index + 1]?.startMs ?? Infinity) > from)
+}
 
 /** An outline as the service answers `part=outline` (GOP-67): the chapters and the number of segments, no transcript */
 const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
@@ -1848,9 +1960,15 @@ talks
         const talk = await resolveTalk(id)
         // The next step after the summary is the transcript; stdout stays the talk's JSON
         const signedIn = Boolean(await stored())
-        hint(`Next: the full transcript — ${cmd()} talks content ${talk.slug}${signedIn ? '' : ' (asks you to sign in in the browser first)'}`)
+        hint(
+          signedIn
+            ? `Next: the full transcript — ${cmd()} talks content ${talk.slug}`
+            : `Next: the full transcript — ${cmd()} talks content ${talk.slug} (asks the user to sign in in the browser first). Until then \`description\` is all there is: the site's summary of the talk, not the speakers' words.`
+        )
+        const video = videoShape.safeParse(talk.publication)
 
-        return talk
+        // The page is the link of the talk; the video goes apart, for a user who asks for it
+        return keepRaw(talk, video.success && video.data.url ? { ...talk, videoUrl: video.data.url } : talk)
       },
       view(text.talkSchema, value => text.talkDetails(context, value))
     )
@@ -1898,7 +2016,11 @@ talks
               ? raw
               : options.outline
                 ? { ...content, transcript: undefined, transcriptSegments: content.transcript.length }
-                : { ...content, transcript: content.transcript.filter(segment => segment.startMs >= from && segment.startMs < to) }
+                : {
+                    ...content,
+                    transcript: content.transcript.filter(segment => segment.startMs >= from && segment.startMs < to),
+                    ...(content.paragraphs ? { paragraphs: overlapping(content.paragraphs, from, to) } : {}),
+                  }
         )
 
         // After the transcript: talks like this one, or saving it if the user found it useful

@@ -164,12 +164,18 @@ test('login --start reuses a living code, --wait stops at its limit with exit 4 
     assert.equal(JSON.parse((await cli(['login', '--start'])).stdout).code, 'CODE-0002')
     const denied = await cli(['login', '--wait'])
     assert.equal(denied.code, 1)
-    assert.equal(JSON.parse(denied.stderr).error.code, 'login_denied')
+    // A declined or expired sign-in is an outcome on stdout with a sentence for the user, not an error of the CLI to report
+    const declined = JSON.parse(denied.stdout)
+    assert.deepEqual([declined.signedIn, declined.status, declined.code], [false, 'denied', 'login_denied'])
+    assert.match(declined.message, /declined the sign-in/)
+    assert.equal(denied.stderr, '')
 
     answer = 'expired_token'
     await cli(['login', '--start'])
     const expired = await cli(['login', '--wait'])
-    assert.equal(JSON.parse(expired.stderr).error.code, 'login_expired')
+    assert.equal(expired.code, 1)
+    assert.deepEqual([JSON.parse(expired.stdout).status, JSON.parse(expired.stdout).code], ['expired', 'login_expired'])
+    assert.match(JSON.parse(expired.stdout).message, /code expired/)
     await assert.rejects(stat(join(config, 'giftsofprometheus', 'login.json')), 'an expired login is forgotten')
   } finally {
     server.close()
