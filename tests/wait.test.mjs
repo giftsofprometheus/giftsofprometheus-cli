@@ -139,7 +139,7 @@ test('login --start reuses a living code, --wait stops at its limit with exit 4 
     assert.ok(Date.now() - started < 8000, 'the wait stops at its limit')
     const still = JSON.parse(limited.stdout)
     assert.deepEqual([still.status, still.code], ['pending', 'CODE-0001'])
-    assert.match(still.nextStep, /Run `giftsofprometheus --json login --wait` again/)
+    assert.match(still.nextStep, /Run `giftsofprometheus login --wait` again/)
 
     // slow_down makes the interval longer, and the pending login keeps it for the next wait
     answer = 'slow_down'

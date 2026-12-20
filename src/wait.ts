@@ -41,8 +41,9 @@ export type WaitResult<T> = { done: T } | { expired: true } | { limit: true; int
  * Polls until the person acts, the request expires, or the wait reaches `deadline` (a time, not a duration: the reads
  * before the wait count against it too); the first poll goes out at once and gets the deadline, so a slow one is cut
  * there. `interval` is in seconds and grows on `slow_down`; the result gives the last one back, so the next wait starts
- * with it. Expired means the request is past its expiry now; a next poll that would land after it only ends this wait,
- * and the service says whether the request still holds.
+ * with it. Expired means the request is past its expiry now. A limit is only the wait's own `deadline`: when the request
+ * expires before it, the last poll goes out at the expiry and the wait ends expired, never as a limit a next wait could
+ * not continue.
  */
 export async function waitFor<T>(options: {
   poll: (deadline: number) => Promise<Poll<T>>
@@ -69,7 +70,14 @@ export async function waitFor<T>(options: {
 
     if (now() >= options.expiresAt) return { expired: true }
 
-    if (now() + interval * 1000 > Math.min(options.deadline, options.expiresAt)) return { limit: true, interval }
+    if (now() + interval * 1000 > Math.min(options.deadline, options.expiresAt)) {
+      // The wait's own limit comes first: it ends here, and the next wait continues with the same request
+      if (options.deadline < options.expiresAt) return { limit: true, interval }
+      // The request ends first (a wait without a limit, or a longer one): one last poll at its expiry, then it is expired
+      await options.sleep(Math.max(0, options.expiresAt - now()))
+      continue
+    }
+
     await options.sleep(interval * 1000)
   }
 }

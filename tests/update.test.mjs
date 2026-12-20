@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -170,6 +171,24 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
       assert.equal(failed.stdout, '', 'stdout holds only data')
       assert.equal(JSON.parse(failed.stderr).error.code, 'invalid_usage', 'stderr is exactly one JSON document')
     }
+
+    // Not after a result that needs a person (3) or still waits (4): the run already said what comes next
+    const device = createServer((request, response) => {
+      request.resume()
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({ user_code: 'CODE-0001', device_code: 'device-1', interval: 1, expires_in: 900 }))
+    })
+
+    await new Promise(resolve => device.listen(0, '127.0.0.1', resolve))
+
+    const person = await cli(home, project, ['login', '--start'], {
+      GIFTSOFPROMETHEUS_URL: `http://127.0.0.1:${device.address().port}`,
+      GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+    })
+
+    device.close()
+    assert.equal(person.code, 3, person.stderr)
+    assert.doesNotMatch(person.stderr, /Update:/)
 
     // Once a day after a command that succeeded: a hint on stderr, stdout stays one JSON document
     const first = await cli(home, project, ['logout'])

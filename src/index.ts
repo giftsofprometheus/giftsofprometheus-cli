@@ -50,6 +50,16 @@ const updateState = join(directory, 'update.json')
 // A random id of this installation, sent as X-Client-Id so the service counts a guest CLI as one client in its analytics
 const clientFile = join(directory, 'client.json')
 
+// recIds of the lists this machine got without a session: the service ties such a list to no account, so after sign-in it
+// does not take it for one; a read or a save with one goes on without it
+const guestListsFile = join(directory, 'guest-lists.json')
+
+const GUEST_LISTS_MAX = 50
+
+const guestListsSchema = z.object({ base: z.string(), ids: z.array(z.string()).max(GUEST_LISTS_MAX) })
+
+type GuestLists = z.infer<typeof guestListsSchema>
+
 type ClientId = { id: string }
 
 let clientId: Promise<string | null> | undefined
@@ -139,7 +149,7 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
 }
 
 // A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
-async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | ClientId | SkillState | Consent) {
+async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | ClientId | SkillState | Consent | GuestLists) {
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const info = await lstat(directory)
 
@@ -209,6 +219,9 @@ function keepRaw<T>(from: unknown, to: T): T {
   return to
 }
 
+/** An answer of the service checked by `schema`, keeping its body for --raw */
+const checked = <T>(schema: z.ZodType<T>, answer: unknown): T => keepRaw(answer, schema.parse(answer))
+
 // Set when a command returns a response it could not check; the text form then shows it as JSON instead of reading it
 let unchecked = false
 
@@ -254,11 +267,13 @@ async function request(
   }
 
   for (let attempt = 1; ; attempt++) {
-    let response: Response
+    let response: Response | undefined
+    let answer: string
     const left = deadline - Date.now()
 
     if (left <= 0) throw new DeadlineReached()
 
+    // The headers and the body in one scope: the time limit covers both, and a body that breaks off is a transport failure
     try {
       response = await fetch(target, {
         method,
@@ -267,28 +282,45 @@ async function request(
         signal: AbortSignal.timeout(Math.min(timeoutMs, left)),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
+      answer = await response.text()
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError'
 
       if (timedOut && left < timeoutMs) throw new DeadlineReached()
 
-      // A refused or reset connection never reached the service, so any method may repeat. A timeout may have, so it does not
-      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut) {
+      // A refused or reset connection never reached the service, so any method may repeat. A timeout may have, and an
+      // answer that broke off after its headers did, so neither does
+      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut && response === undefined) {
         await pause(RETRY_DELAYS_MS[attempt - 1])
         continue
       }
 
-      throw new TransportError(`The service is unreachable: ${e instanceof Error ? e.message : 'network error'}. Try again in a minute.`)
+      const reason = e instanceof Error ? e.message : 'network error'
+
+      throw new TransportError(
+        response === undefined
+          ? `The service is unreachable: ${reason}. Try again in a minute.`
+          : `The answer of the service broke off (HTTP ${response.status}): ${reason}. Whether the request took effect is unknown.`,
+        response?.status
+      )
     }
 
-    const answer = await response.text().catch(() => '')
-    // Parsed from the text, which --raw prints as it came
-    const data = await new Response(answer).json().catch(() => ({}))
+    // Parsed from the text, which --raw prints as it came. An empty body is an answer without data; a broken one is not
+    const data = answer.trim() === '' ? {} : parsedJson(answer)
 
     if (response.ok) {
+      if (data === undefined)
+        throw new TransportError(
+          `The answer of the service is not complete JSON (HTTP ${response.status}): it broke off or came from a proxy. Whether the request took effect is unknown.`,
+          response.status
+        )
       inboxHint(response.headers.get('X-Inbox-Unread'))
 
       if (data instanceof Object) rawBodies.set(data, answer)
+      const list = credential === null ? z.object({ recId: z.uuid() }).safeParse(data) : null
+
+      // Only kept to tell such a recId later: a config folder that cannot be written never fails the command
+      if (list?.success) await rememberGuestList(list.data.recId).catch(() => {})
 
       return data
     }
@@ -343,6 +375,15 @@ async function request(
 /** The service could not be reached or its proxy failed: a matter of the network, not of the CLI */
 class TransportError extends ApiError {}
 
+/** JSON of a body, or undefined when it does not parse */
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 /** A wait for a person reached its `--timeout` while a request was out or before a repeat; a wait ends there with exit 4 */
 class DeadlineReached extends ApiError {
   constructor() {
@@ -354,7 +395,7 @@ class DeadlineReached extends ApiError {
  * Runs `fn` while holding `lock`, so two runs at once cannot both issue a sign-in code or a Telegram link and leave the
  * person with the one that was replaced. A lock older than a request with its repeats was left by a run that died.
  */
-async function withLock<T>(lock: string, fn: () => Promise<T>): Promise<T> {
+async function withLock<T>(lock: string, fn: () => Promise<T>, deadline = Infinity): Promise<T> {
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const until = Date.now() + LOCK_WAIT_MS
 
@@ -375,6 +416,9 @@ async function withLock<T>(lock: string, fn: () => Promise<T>): Promise<T> {
         continue
       }
 
+      // A wait with a --timeout does not outlast it waiting for the lock either
+      if (Date.now() >= deadline) throw new DeadlineReached()
+
       if (Date.now() > until) throw new ApiError(`Another run of the CLI holds ${lock}. Try again in a minute`)
       await sleep(100)
     }
@@ -388,6 +432,31 @@ async function withLock<T>(lock: string, fn: () => Promise<T>): Promise<T> {
 }
 
 const LOCK_STALE_MS = 90_000
+
+/** How long a wait tries to take the lock of its pending request to change it; a busy lock leaves the file as it is */
+const PENDING_LOCK_MS = 2_000
+
+/**
+ * Changes a pending request a wait polls (a longer interval, or removal once it ended) only while the file still holds that
+ * request, under a short lock: a newer `--start` or `connect` may have replaced it, and its code or link must survive. The
+ * lock is never held while a person is awaited.
+ */
+async function changePending<T extends DeviceLogin | TelegramLink>(file: string, schema: z.ZodType<T>, same: (saved: T) => boolean, next: T | null) {
+  await withLock(
+    `${file}.lock`,
+    async () => {
+      const saved = await readState(file, schema)
+
+      if (!saved || !same(saved)) return
+
+      if (next === null) await unlink(file).catch(() => {})
+      else await saveJson(file, next)
+    },
+    Date.now() + PENDING_LOCK_MS
+  ).catch(e => {
+    if (!(e instanceof DeadlineReached)) throw e
+  })
+}
 
 const LOCK_WAIT_MS = 90_000
 
@@ -551,9 +620,18 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
       } catch (e) {
         // A person in a terminal is taken through the browser confirmation and gets the answer, instead of an error to act on
         if (!(e instanceof ApiError && e.status === 401 && interactive())) throw e
-        const device = await startLogin()
+        const device = await personLogin()
         console.error(`Sign-in needed. Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
-        await waitLogin(device, Infinity)
+        const signed = await waitLogin(device, Infinity)
+
+        // A wait without a limit ends signed in or expired (an error); anything else is said as it is, never as signed in
+        if (!('signedIn' in signed)) {
+          console.error(`Next: ${printable(signed.nextStep)}`)
+          exit(resultExit)
+
+          return
+        }
+
         console.error(text.signedIn({ signedIn: true }))
         resultExit = EXIT.ok
         out(await fn(...args), render, args)
@@ -1002,7 +1080,7 @@ function waitLimitMs(timeout: string | undefined) {
   return seconds * 1000
 }
 
-const loginWait = () => `${cmd()}${jsonMode() ? ' --json' : ''} login --wait`
+const loginWait = () => `${cmd()} login --wait`
 
 /**
  * The link and the code, and what an agent does next: an agent that goes straight to `login --wait` leaves the user without
@@ -1042,8 +1120,10 @@ function startLoginForPerson() {
     const saved = await livingLogin()
 
     if (saved) {
-      const once = await pollLogin(saved, Date.now() + 10_000).catch(e => {
+      const once = await pollLogin(saved, Date.now() + 10_000).catch(async e => {
         if (e instanceof LoginExpired) return null
+
+        if (e instanceof ApiError && e.code === 'login_denied') await unlink(pendingLogin).catch(() => {})
         throw e
       })
 
@@ -1064,6 +1144,22 @@ function startLoginForPerson() {
     awaitPerson()
 
     return loginPrompt(device)
+  })
+}
+
+/**
+ * The login a person confirms while this run waits: the living one, else a new one, saved either way, so a wait cut by
+ * Ctrl-C or by the expiry of the run continues with `login --wait`. The lock keeps two runs from issuing two codes.
+ */
+function personLogin() {
+  return withLock(`${pendingLogin}.lock`, async () => {
+    const saved = await livingLogin()
+
+    if (saved) return saved
+    const device = await startLogin()
+    await saveJson(pendingLogin, device)
+
+    return device
   })
 }
 
@@ -1091,7 +1187,7 @@ async function login(options: { start?: boolean; wait?: boolean; timeout?: strin
   // An agent, or a reader of JSON, cannot show the code while this run waits: a plain login returns it like --start
   if (options.start || jsonMode() || detectAgent(process.env).agent) return startLoginForPerson()
 
-  const device = (await livingLogin()) ?? (await startLogin())
+  const device = await personLogin()
 
   console.error(`Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
 
@@ -1127,8 +1223,8 @@ async function pollLogin(device: DeviceLogin, deadline: number): Promise<Poll<z.
 
     if (/authorization.pending|pending/i.test(said)) return { pending: true }
 
+    // The caller removes the pending code: only while it is still this one
     if (/access.denied/i.test(said)) {
-      await unlink(pendingLogin).catch(() => {})
       throw new ApiError(
         'The user declined the sign-in in the browser',
         e.status,
@@ -1152,6 +1248,8 @@ async function finishLogin(token: z.infer<typeof tokenSchema>) {
 }
 
 async function waitLogin(device: DeviceLogin, deadline: number) {
+  const same = (saved: DeviceLogin) => saved.deviceCode === device.deviceCode
+
   const result = await waitFor({
     poll: until => pollLogin(device, until),
     interval: device.interval,
@@ -1159,16 +1257,18 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
     deadline,
     sleep,
     // The longer interval is kept with the pending login, so the next wait starts with it
-    onSlowDown: async interval => saveJson(pendingLogin, { ...device, interval }).catch(() => {}),
-  }).catch(e => {
+    onSlowDown: async interval => changePending(pendingLogin, deviceLoginSchema, same, { ...device, interval }).catch(() => {}),
+  }).catch(async e => {
     if (e instanceof LoginExpired) return { expired: true as const }
+
+    if (e instanceof ApiError && e.code === 'login_denied') await changePending(pendingLogin, deviceLoginSchema, same, null)
     throw e
   })
 
   if ('done' in result) return finishLogin(result.done)
 
   if ('expired' in result) {
-    await unlink(pendingLogin).catch(() => {})
+    await changePending(pendingLogin, deviceLoginSchema, same, null)
     throw new ApiError(
       'The sign-in code expired before the user confirmed it',
       1,
@@ -1194,14 +1294,40 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
 class LoginExpired extends Error {}
 
 async function resolveTalk(value: string) {
-  return z
-    .object({ id: z.number(), slug: z.string() })
-    .loose()
-    .parse(await request(`/api/knowledge/talks/${encodeURIComponent(value)}`, 'GET', undefined, false))
+  return checked(
+    z.object({ id: z.number(), slug: z.string() }).loose(),
+    await request(`/api/knowledge/talks/${encodeURIComponent(value)}`, 'GET', undefined, false)
+  )
 }
 
 // The service checks the recId against its own deliveries; the CLI only refuses what cannot be one
 const recIdOption = z.uuid()
+
+async function rememberGuestList(recId: string) {
+  const known = (await readState(guestListsFile, guestListsSchema))?.ids ?? []
+
+  if (known.includes(recId)) return
+  await saveJson(guestListsFile, { base, ids: [...known, recId].slice(-GUEST_LISTS_MAX) })
+}
+
+/**
+ * A call with the recId of a list. The service ties a list a guest got to no account and keeps refusing it for one; for a
+ * recId this machine got without a session the call goes on once without it, and says so. Any other refusal stays.
+ */
+async function withList<T>(recId: string | undefined, call: (recId: string | undefined) => Promise<T>): Promise<T> {
+  try {
+    return await call(recId)
+  } catch (e) {
+    if (recId === undefined || !(e instanceof ApiError) || e.code !== 'unknown_recommendation') throw e
+
+    if (!(await readState(guestListsFile, guestListsSchema))?.ids.includes(recId)) throw e
+    hint(
+      `The recId ${recId} is of a list found before sign-in, which the service does not tie to this account, so this ran without it. Lists found from now on carry a recId of this account.`
+    )
+
+    return call(undefined)
+  }
+}
 
 /** `--rec-id` checked while parsing, so a typo exits 2 before any request */
 function recIdArg(value: string) {
@@ -1233,10 +1359,10 @@ async function event(talk: string, type: 'bookmark' | 'unbookmark' | 'like' | 'd
   const item = await resolveTalk(talk)
 
   // With a recId the service takes the context from that list; `similar` only passes its check
-  const source =
-    recId === undefined ? { context: 'talk_page' } : { context: 'similar', recId: input(recIdOption, recId, '--rec-id is the recId UUID of a list') }
+  const source = (list: string | undefined) =>
+    list === undefined ? { context: 'talk_page' } : { context: 'similar', recId: input(recIdOption, list, '--rec-id is the recId UUID of a list') }
 
-  return request('/api/knowledge/events', 'POST', [{ id: randomUUID(), type, talkId: item.id, ...source }])
+  return withList(recId, list => request('/api/knowledge/events', 'POST', [{ id: randomUUID(), type, talkId: item.id, ...source(list) }]))
 }
 
 program.exitOverride()
@@ -1630,13 +1756,16 @@ talks
   .action(
     run(
       async (id: string, options: { recId?: string; from?: string; to?: string; outline?: boolean }) => {
-        const query = contentQuery(options.recId, options.outline)
         const from = options.from === undefined ? 0 : seconds(options.from) * 1000
         const to = options.to === undefined ? Infinity : seconds(options.to) * 1000
 
         if (from >= to) throw new UsageError('--from must be earlier than --to')
         const talk = await resolveTalk(id)
-        const raw = await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${query}`, 'POST')
+
+        const raw = await withList(options.recId, list =>
+          request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options.outline)}`, 'POST')
+        )
+
         const whole = !options.outline && options.from === undefined && options.to === undefined
         // A service before GOP-67 ignores `part` and sends the transcript; then the outline is cut here as before
         const served = options.outline ? outlineShape.safeParse(raw) : null
@@ -1683,10 +1812,10 @@ talks
         const talk = await resolveTalk(id)
 
         // Public; with a session the list gets a recId, and each item's contentUrl carries it
-        const result = z
-          .object({ recId: z.string().optional() })
-          .loose()
-          .parse(await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/similar`))
+        const result = checked(
+          z.object({ recId: z.string().optional() }).loose(),
+          await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/similar`)
+        )
 
         if (result.recId) hint(`Next: open one with ${cmd()} talks content <slug> --rec-id ${result.recId}`, null)
 
@@ -1972,9 +2101,10 @@ onboarding
   .action(
     run(
       async () =>
-        z
-          .object({ topics: z.array(z.object({ slug: z.string(), title: z.string(), section: z.string().nullable() })) })
-          .parse(await request('/api/knowledge/topics', 'GET', undefined, false)),
+        checked(
+          z.object({ topics: z.array(z.object({ slug: z.string(), title: z.string(), section: z.string().nullable() })) }),
+          await request('/api/knowledge/topics', 'GET', undefined, false)
+        ),
       view(text.topicsSchema, text.topicTree)
     )
   )
@@ -2030,7 +2160,10 @@ async function readInbox(o: { includeRead?: boolean }) {
   } catch (e) {
     if (!(e instanceof ApiError) || (e.status !== 1 && e.status < 500)) throw e
 
-    throw new ApiError(e.message, e.status, e.code, `The messages may have been marked read: ${cmd()} inbox --include-read shows the last 10 read ones`)
+    // A network failure stays one: it is not a fault of the CLI to report
+    const Failure = e instanceof TransportError ? TransportError : ApiError
+
+    throw new Failure(e.message, e.status, e.code, `The messages may have been marked read: ${cmd()} inbox --include-read shows the last 10 read ones`)
   }
 }
 
@@ -2063,7 +2196,7 @@ inbox
 const mailingsCommand = program
   .command('mailings')
   .description('Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram')
-  .action(run(async () => text.mailingsSchema.parse(await request('/api/knowledge/mailings', 'GET')), view(text.mailingsSchema, text.mailings)))
+  .action(run(async () => checked(text.mailingsSchema, await request('/api/knowledge/mailings', 'GET')), view(text.mailingsSchema, text.mailings)))
 
 mailingsCommand
   .command('set')
@@ -2103,7 +2236,7 @@ async function telegramState(path: string, method: string, deadline = Infinity):
 // The service has no polling interval for Telegram: a status read every few seconds
 const TELEGRAM_POLL_S = 3
 
-const telegramWait = () => `${cmd()}${jsonMode() ? ' --json' : ''} telegram status --wait`
+const telegramWait = () => `${cmd()} telegram status --wait`
 
 /** The link the user still has to open, in the one shape of a wait, with the fields of 0.15 (`linked`, `link`) */
 const telegramPending = (link: TelegramLink, nextStep: string) => ({
@@ -2158,7 +2291,7 @@ async function waitTelegram(link: TelegramLink, deadline: number) {
   }
 
   if ('expired' in result) {
-    await unlink(pendingTelegram).catch(() => {})
+    await changePending(pendingTelegram, telegramLinkSchema, saved => saved.url === link.url, null)
     throw new ApiError('The link expired before Telegram was linked', 1, 'telegram_link_expired', `Get a new link: ${cmd()} telegram connect`)
   }
 
@@ -2187,36 +2320,61 @@ telegramCommand
   .description(
     "Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a repeat returns the same link while it lives, so the user never gets one that no longer works"
   )
-  .option('--wait', 'print the link on stderr and wait until the user presses Start in the bot; exits 4 with the same link when --timeout passes first')
+  .option(
+    '--wait',
+    'wait until the user presses Start in the bot (in text mode the link is printed on stderr first; JSON gives it only in the answer); exits 4 with the same link when --timeout passes first'
+  )
   .option('--timeout <seconds>', `with --wait: how long this wait lasts, ${WAIT_LIMIT_S} by default`)
   .action(
     run(async (o: { wait?: boolean; timeout?: string }) => {
       if (o.timeout !== undefined && !o.wait) throw new UsageError('--timeout goes with --wait')
-      const deadline = Date.now() + waitLimitMs(o.timeout)
+      // With --wait, one deadline for the whole run: the lock, the read of the saved link, the new link and the wait
+      const deadline = o.wait ? Date.now() + waitLimitMs(o.timeout) : Infinity
 
       // Read, issue and save under one lock: two runs at once give the user one link, not two where one no longer works
       // `state` is the last answer of the service, for --raw
-      const issued = await withLock(`${pendingTelegram}.lock`, async (): Promise<{ state: TelegramState; link?: TelegramLink }> => {
-        const saved = await savedTelegramLink('give')
+      const issue = () =>
+        withLock(
+          `${pendingTelegram}.lock`,
+          async (): Promise<{ state: TelegramState | null; link?: TelegramLink }> => {
+            const saved = await savedTelegramLink('give')
 
-        if (saved) {
-          // The saved link may have been used meanwhile
-          const state = await telegramState('/api/knowledge/telegram', 'GET')
+            if (saved) {
+              // The saved link may have been used meanwhile; a read cut by --timeout still leaves the link to give
+              const state = await telegramState('/api/knowledge/telegram', 'GET', deadline).catch(e => {
+                if (e instanceof DeadlineReached) return null
+                throw e
+              })
 
-          if (!state.linked) return { state, link: saved }
-          await unlink(pendingTelegram).catch(() => {})
+              if (!state?.linked) return { state, link: saved }
+              await unlink(pendingTelegram).catch(() => {})
 
-          return { state }
-        }
+              return { state }
+            }
 
-        const state = await telegramState('/api/knowledge/telegram/link', 'POST')
+            const state = await telegramState('/api/knowledge/telegram/link', 'POST', deadline)
 
-        if (state.linked || !state.link) return { state }
-        const link = { base, url: state.link.url, expiresAt: Date.parse(state.link.expiresAt) }
-        await saveJson(pendingTelegram, link)
+            if (state.linked || !state.link) return { state }
+            const link = { base, url: state.link.url, expiresAt: Date.parse(state.link.expiresAt) }
+            await saveJson(pendingTelegram, link)
 
-        return { state, link }
+            return { state, link }
+          },
+          deadline
+        )
+
+      const issued = await issue().catch(e => {
+        if (!(e instanceof DeadlineReached)) throw e
+
+        return null
       })
+
+      // The --timeout passed before there was a link to give: still waiting, with nothing for the user yet (exit 4)
+      if (issued === null) {
+        resultExit = EXIT.pending
+
+        return pendingDocument(null, null, null, `No link yet: the service did not give one within --timeout. Run \`${cmd()} telegram connect\` again.`)
+      }
 
       if (!issued.link) return issued.state
 
@@ -2300,7 +2458,10 @@ async function sendSuggestion(body: { text: string; links: string[]; query?: str
   } catch (e) {
     if (!(e instanceof ApiError) || e.code !== undefined || (e.status !== 1 && e.status < 500)) throw e
 
-    throw new ApiError(
+    // A network failure stays one: it is not a fault of the CLI to report
+    const Failure = e instanceof TransportError ? TransportError : ApiError
+
+    throw new Failure(
       `${e.message.replace(/ Try again in a minute\.$/, '')} The request may have been stored already.`,
       e.status,
       undefined,
@@ -2925,7 +3086,8 @@ process.on('SIGINT', () => process.exit(EXIT.interrupted))
 
 program
   .parseAsync()
-  .then(() => (skipNotice || failed ? undefined : updateNotice()))
+  // Not after an error, a person needed (3) or a wait still pending (4): the run already said what comes next
+  .then(() => (skipNotice || failed || resultExit !== EXIT.ok ? undefined : updateNotice()))
   .catch(e => {
     const thrown = z.object({ code: z.string() }).safeParse(e)
     const thrownCode = thrown.success ? thrown.data.code : ''
