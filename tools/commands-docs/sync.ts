@@ -1,4 +1,4 @@
-// Writes the README commands table and the reference part of SKILL.md from the manifest of the built CLI (`commands`).
+// Writes the README commands table and the commands topic of the skill from the manifest of the built CLI (`commands`).
 // `pnpm commands:docs` runs it after a build; `tests/manifest.test.mjs` fails when the files differ from what it would write.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -15,7 +15,7 @@ const manifest = docsManifestSchema.parse(JSON.parse(output))
 
 for (const [file, name, body] of [
   ['README.md', 'commands', readmeTable(manifest)],
-  ['skills/giftsofprometheus/SKILL.md', 'commands', skillReference(manifest)],
+  ['skills/topics/commands.md', 'commands', skillReference(manifest)],
 ] as const) {
   const path = new URL(file, root)
   const next = replaceGenerated(readFileSync(path, 'utf8'), name, body)

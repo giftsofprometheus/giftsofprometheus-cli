@@ -66,7 +66,7 @@ test('commands lists every command from the commander tree with its sign-in, exa
 test('the README table and the reference of the skill are what the manifest generates (pnpm commands:docs)', async () => {
   for (const [file, body] of [
     ['README.md', readmeTable(manifest)],
-    ['skills/giftsofprometheus/SKILL.md', skillReference(manifest)],
+    ['skills/topics/commands.md', skillReference(manifest)],
   ]) {
     const text = await readFile(new URL(file, root), 'utf8')
     assert.equal(replaceGenerated(text, 'commands', body), text, `${file} is out of date: run pnpm commands:docs`)
