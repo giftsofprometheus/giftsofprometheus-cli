@@ -357,6 +357,7 @@ export const doctorSchema = z.object({
   skills: z.array(z.object({ path: z.string(), status: z.string(), version: z.string().nullable() })),
   nextStep: z.string().nullable(),
   output: z.object({ mode: z.string(), reason: z.string(), agent: z.string().nullable(), detail: z.string() }).optional(),
+  telemetry: z.object({ on: z.boolean(), offBy: z.string().optional() }).optional(),
 })
 
 export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
@@ -370,6 +371,9 @@ export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
     row(null, 'Session', value.configPath),
     row(!value.update.available, 'CLI', cli),
     ...(value.output ? [row(null, 'Output', `${printable(value.output.mode)} (${printable(value.output.detail)})`)] : []),
+    ...(value.telemetry
+      ? [row(null, 'Reports', value.telemetry.on ? 'usage report after each command is on' : `usage report is off (${printable(value.telemetry.offBy ?? '')})`)]
+      : []),
   ]
 
   if (!value.skills.length) lines.push(row(null, 'Skill', 'not installed in any agent'))

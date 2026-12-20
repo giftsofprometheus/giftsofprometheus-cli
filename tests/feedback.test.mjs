@@ -9,7 +9,7 @@ import { test } from 'node:test'
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
-test('feedback reaches the project anonymously, and a JSON error of the CLI names it', async () => {
+test('feedback reaches the project, with the session when signed in, and a JSON error of the CLI names it', async () => {
   const requests = []
   let gateway = false
   // A service from before feedback
@@ -75,26 +75,24 @@ test('feedback reaches the project anonymously, and a JSON error of the CLI name
   try {
     const { version } = JSON.parse((await cli(['commands'])).stdout)
 
-    // A guest: no session is needed, and none is sent
+    // A guest: no session is needed, and none is sent; the installation id goes as with every request
     const guest = await cli(['feedback', '--command', 'talks search', '--', 'An empty result said nothing'])
     assert.equal(guest.code, 0, guest.stderr)
     assert.deepEqual(JSON.parse(guest.stdout), { id: 1 })
-    assert.deepEqual(requests.at(-1), {
-      path: '/api/knowledge/feedback',
-      method: 'POST',
-      authorization: undefined,
-      client: undefined,
-      tail: undefined,
-      body: { text: 'An empty result said nothing', command: 'talks search', version, agent: 'claude-code' },
-    })
+    assert.equal(requests.at(-1).authorization, undefined)
+    assert.match(requests.at(-1).client, /^[0-9a-f-]{36}$/)
+    assert.deepEqual(
+      [requests.at(-1).path, requests.at(-1).method, requests.at(-1).body],
+      ['/api/knowledge/feedback', 'POST', { text: 'An empty result said nothing', command: 'talks search', version, agent: 'claude-code' }]
+    )
 
-    // stdin through -; a session on this machine is not sent, nor the installation id: the editor cannot tell whose agent wrote it
+    // stdin through -; signed in, the feedback goes with the session, so the editor sees whose it is
     await mkdir(join(config, 'giftsofprometheus'), { recursive: true, mode: 0o700 })
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
     const piped = await cli(['feedback', '-'], { input: 'The --page option of share list is missing\n', env: { CLAUDECODE: '', GOP_AGENT: '0' } })
     assert.equal(piped.code, 0, piped.stderr)
     assert.deepEqual(requests.at(-1).body, { text: 'The --page option of share list is missing', version })
-    assert.deepEqual([requests.at(-1).authorization, requests.at(-1).client, requests.at(-1).tail], [undefined, undefined, undefined])
+    assert.equal(requests.at(-1).authorization, 'Bearer secret')
 
     const before = requests.length
 

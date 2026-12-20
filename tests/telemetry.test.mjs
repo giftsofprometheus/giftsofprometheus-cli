@@ -7,7 +7,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { Command, Option } from 'commander'
-import { invocation, telemetryOff } from '../dist/telemetry.js'
+import { invocation, telemetryOff, telemetryTarget } from '../dist/telemetry.js'
+
+const sender = fileURLToPath(new URL('../dist/telemetry-send.js', import.meta.url))
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
@@ -34,6 +36,9 @@ test('the report names the command and its options from the arguments, never a v
   // A call commander refused: the known part of the path
   assert.deepEqual(invocation(program, ['-o', 'json', 'talks', 'serch', 'x']), { command: 'talks', options: ['output'] })
   assert.deepEqual(invocation(program, ['what', 'is', 'rag']), { command: '', options: [] })
+  // The path ends at the first word that is no subcommand: a later word of the tree is not taken for the command
+  assert.deepEqual(invocation(program, ['typo', 'talks', 'search', '--json']), { command: '', options: ['json'] })
+  assert.deepEqual(invocation(program, ['talks', 'badword', 'search']), { command: 'talks', options: [] })
 })
 
 test('the report is off with GOP_NO_TELEMETRY, DO_NOT_TRACK or --no-telemetry before --', () => {
@@ -46,10 +51,20 @@ test('the report is off with GOP_NO_TELEMETRY, DO_NOT_TRACK or --no-telemetry be
   assert.equal(telemetryOff({}, ['ask', '--', '--no-telemetry']), false)
 })
 
+test('the report goes only to the telemetry path of the service, over HTTPS or to localhost', () => {
+  assert.equal(telemetryTarget('https://giftsofprometheus.com')?.href, 'https://giftsofprometheus.com/api/knowledge/telemetry')
+  assert.equal(telemetryTarget('http://127.0.0.1:3110')?.href, 'http://127.0.0.1:3110/api/knowledge/telemetry')
+  assert.equal(telemetryTarget('https://example.com/prefix'), null)
+  assert.equal(telemetryTarget('https://example.com?x='), null)
+  assert.equal(telemetryTarget('https://example.com#x'), null)
+  assert.equal(telemetryTarget('http://example.com'), null)
+  assert.equal(telemetryTarget('not a url'), null)
+})
+
 /** A service that records every request; `/api/knowledge/telemetry` answers only when `hang` is false */
 async function service() {
   const requests = []
-  const state = { hang: false }
+  const state = { hang: false, hangTalks: false }
 
   const server = createServer((request, response) => {
     let body = ''
@@ -60,6 +75,8 @@ async function service() {
 
       if (request.url === '/api/knowledge/telemetry') {
         if (!state.hang) response.end(JSON.stringify({ recorded: true }))
+      } else if (request.url?.startsWith('/api/knowledge/talks?') && state.hangTalks) {
+        // An answer that never comes: the command waits until it is interrupted
       } else if (request.url?.startsWith('/api/knowledge/talks?')) response.end(JSON.stringify({ items: [], total: 4, page: 1 }))
       else if (request.url?.startsWith('/api/knowledge/passages?')) response.end(JSON.stringify({ items: [] }))
       else {
@@ -171,14 +188,34 @@ test('one report per run: command, exit code, option names and counts, never the
     const bad = await run(server.base, config, ['--json', 'talks', 'search', '--pgae', '2'])
     assert.equal(bad.code, 2)
     const third = JSON.parse((await reportsAfter(server, 3)).at(-1).body)
-    assert.deepEqual([third.command, third.exitCode, third.options], ['talks search', 2, ['json']])
+    assert.deepEqual([third.command, third.exitCode, third.options, third.error], ['talks search', 2, ['json'], 'unknownOption'])
 
     // --no-fail softens the exit code of the process, the report keeps the real one
     const failed = await run(server.base, config, ['--json', '--no-fail', 'talks', 'get', 'missing-talk'])
     assert.equal(failed.code, 0)
     const fourth = JSON.parse((await reportsAfter(server, 4)).at(-1).body)
-    assert.deepEqual([fourth.command, fourth.exitCode], ['talks get', 1])
+    assert.deepEqual([fourth.command, fourth.exitCode, fourth.error], ['talks get', 1, 'not_found'])
     assert.equal(fourth.results, undefined)
+    // A run that succeeded names no error
+    assert.equal(JSON.parse((await reportsAfter(server, 1))[0].body).error, undefined)
+
+    // A word that is not a subcommand ends the path: the refused call is not put on talks search
+    assert.equal((await run(server.base, config, ['--json', 'typo', 'talks', 'search', 'x'])).code, 2)
+    const fifth = JSON.parse((await reportsAfter(server, 5)).at(-1).body)
+    assert.deepEqual([fifth.command, fifth.error], ['', 'unknownCommand'])
+
+    // A session of another service never goes with the report
+    const other = await service()
+
+    try {
+      const elsewhere = await run(other.base, config, ['--json', 'skill', 'topics'])
+      assert.equal(elsewhere.code, 0, elsewhere.stderr)
+      const [foreign] = await reportsAfter(other, 1)
+      assert.ok(foreign, 'the report reached the other service')
+      assert.equal(foreign.headers.authorization, undefined)
+    } finally {
+      await other.close()
+    }
   } finally {
     await server.close()
   }
@@ -206,6 +243,10 @@ test('nothing is sent when turned off, for --help and --version, or to a service
     const remote = await run('http://example.invalid', config, ['--json', 'skill', 'topics'])
     assert.equal(remote.code, 0, remote.stderr)
 
+    // A base with a path gives no API path: nothing goes to /prefix/api/knowledge/telemetry
+    const prefixed = await run(`${server.base}/prefix`, config, ['--json', 'skill', 'topics'])
+    assert.equal(prefixed.code, 0, prefixed.stderr)
+
     // A run that is reported, so a late report of the ones above would have arrived by now
     await run(server.base, config, ['--json', 'skill', 'topics'])
     const reports = await reportsAfter(server, 1)
@@ -215,6 +256,74 @@ test('nothing is sent when turned off, for --help and --version, or to a service
       ['skill topics']
     )
     assert.equal(reports.length, 1)
+    assert.equal(server.requests.filter(request => request.path?.startsWith('/prefix')).length, 0)
+    // A command that made no request: the sender created the installation id and sent it
+    const { id } = JSON.parse(await readFile(join(config, 'giftsofprometheus', 'client.json'), 'utf8'))
+    assert.equal(reports[0].headers['x-client-id'], id)
+  } finally {
+    await server.close()
+  }
+})
+
+test('the sender checks its job: a session never goes to an address other than the telemetry path of its service', async () => {
+  const owner = await service()
+  const stranger = await service()
+  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-telemetry-job-'))
+  const credentials = join(config, 'credentials.json')
+
+  await writeFile(credentials, JSON.stringify({ base: owner.base, token: 'session-token' }))
+
+  const send = url =>
+    new Promise(resolve => {
+      const job = { url, headers: {}, body: '{}', credentials, clientFile: join(config, 'client.json'), base: owner.base, timeoutMs: 2000 }
+      const child = spawn(process.execPath, [sender], { env: { ...process.env, GOP_TELEMETRY_JOB: JSON.stringify(job) }, stdio: 'ignore' })
+      child.on('close', resolve)
+    })
+
+  try {
+    await send(`${stranger.base}/api/knowledge/telemetry`)
+    await send(`${owner.base}/api/knowledge/feedback`)
+    await send(`${owner.base}/api/knowledge/telemetry`)
+    assert.equal(stranger.requests.length, 0)
+    assert.deepEqual(
+      owner.requests.map(request => [request.path, request.headers.authorization]),
+      [['/api/knowledge/telemetry', 'Bearer session-token']]
+    )
+  } finally {
+    await owner.close()
+    await stranger.close()
+  }
+})
+
+test('Ctrl-C reports the run with exit code 130 and still exits at once', async () => {
+  const server = await service()
+  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-telemetry-sigint-'))
+
+  server.state.hangTalks = true
+
+  try {
+    const child = spawn(process.execPath, [executable, '--json', 'talks', 'list'], {
+      env: {
+        ...process.env,
+        GIFTSOFPROMETHEUS_URL: server.base,
+        XDG_CONFIG_HOME: config,
+        GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+        GOP_AGENT: '0',
+        GOP_NO_TELEMETRY: '',
+        DO_NOT_TRACK: '',
+      },
+      stdio: 'ignore',
+    })
+
+    const closed = new Promise(resolve => child.on('close', code => resolve(code)))
+
+    while (!server.requests.some(request => request.path?.startsWith('/api/knowledge/talks?'))) await sleep(20)
+    child.kill('SIGINT')
+    assert.equal(await closed, 130)
+    const [report] = await reportsAfter(server, 1)
+    assert.ok(report, 'the report of the interrupted run arrives')
+    const body = JSON.parse(report.body)
+    assert.deepEqual([body.command, body.exitCode, body.error], ['talks list', 130, undefined])
   } finally {
     await server.close()
   }
