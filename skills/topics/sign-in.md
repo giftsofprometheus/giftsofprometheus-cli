@@ -13,7 +13,7 @@ Do not stop the task to send the user to the terminal. When a command needs an a
 3. When they reply, run `giftsofprometheus login --wait`. It returns `{"signedIn":true}` after the confirmation. One wait lasts at most 90 seconds (`--timeout <seconds>` sets it): if the user has not confirmed by then, it exits with code 4 and the same `url` and `code`; run `login --wait` again, or give them the link once more if they lost it. Give the command a tool timeout above `--timeout` (two minutes for the default 90 seconds), or pass a smaller `--timeout` when your tool timeout is shorter.
 4. Repeat the command that needed the account and continue.
 
-If `login --wait` fails with code `login_expired` (a code lives 15 minutes) or `login_denied`, tell the user once that the sign-in did not complete and continue without the account. Do not start another login unless they ask.
+The sign-in ends without the account when `login --wait` fails with code `login_denied` (the user declined it in the browser) or `login_expired` (the code expired; a code lives 15 minutes), or when the user tells you they declined it or did not confirm in time. Then say once in your answer how it ended: the user declined the sign-in, or the code expired. Continue without the account, and do not start another login unless the user asks for a new one.
 
 One exception: when the user is not signed in and asks a question about talks, do not start with sign-in. Answer first from `talks search` and `talks get`, then offer in one line to sign in for quotes from transcripts and a deeper answer. Sign in when they agree.
 

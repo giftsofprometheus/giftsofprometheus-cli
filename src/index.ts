@@ -1127,7 +1127,7 @@ const loginPrompt = (device: DeviceLogin) => ({
     verificationUrl(device.userCode).href,
     device.userCode,
     device.deadline,
-    `Give the user ${jsonMode() ? 'url and code' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${loginWait()}\` (it waits for the confirmation), then repeat the command that needed the account.`
+    `Give the user ${jsonMode() ? 'url and code' : 'the link and the code'} in one message and end your turn, so they see them. When they reply, run \`${loginWait()}\` (it waits for the confirmation), then repeat the command that needed the account. If they say they declined or the code expired, the sign-in has ended: tell them which of the two, continue without the account and start another login only if they ask.`
   ),
   verificationUrl: verificationUrl(device.userCode).href,
   userCode: device.userCode,
@@ -1264,7 +1264,7 @@ async function pollLogin(device: DeviceLogin, deadline: number): Promise<Poll<z.
         'The user declined the sign-in in the browser',
         e.status,
         'login_denied',
-        'Continue without the account; start another login only if the user asks'
+        'Tell the user they declined the sign-in, then continue without the account; start another login only if they ask'
       )
     }
 
@@ -1308,7 +1308,7 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
       'The sign-in code expired before the user confirmed it',
       1,
       'login_expired',
-      `Tell the user the sign-in did not complete. Start a new one with ${cmd()} login --start only if they still want it`
+      `Tell the user the sign-in code expired, then continue without the account. Start a new one with ${cmd()} login --start only if they ask`
     )
   }
 

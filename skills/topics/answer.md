@@ -24,7 +24,7 @@ These rules apply to every answer built on the catalog. Read them before your fi
 <!-- /cli -->
 <!-- mcp -->
 - Every found passage and every transcript paragraph is followed by a "Cite:" line: a Markdown link to the talk's page at that moment, with the title, the speakers and the time. Put that link next to the claim. When the cited words start later than the paragraph, keep the link and change only the value of `t` to the second where they start.
-- A talk card has no "Cite:" line: it ends with "Talk page:", the link to the talk as a whole. Give that link for a talk, not the video address. A claim about what a speaker said needs the "Cite:" link of the passage or paragraph you read.
+- A talk card has no "Cite:" line: it ends with "Talk page:", the link to the talk as a whole. Give that link for a talk as it is, with its result id, not the video address: a slug spells an apostrophe of the title as a hyphen ("doesn-t"), and a slug typed by hand leads to a missing page. A claim about what a speaker said needs the "Cite:" link of the passage or paragraph you read.
 <!-- /mcp -->
 - Link text is words: the talk title, the speaker or the claim. A timecode alone is not link text.
 
