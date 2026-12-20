@@ -18,7 +18,7 @@ const history = JSON.parse(await readFile(join(root, 'skills', 'history.json'), 
 // SKILL.md as released in 0.1.3; CI checks out without tags, so it is a fixture and not git show
 const oldSkill = await readFile(join(root, 'tests', 'fixtures', 'skill-0.1.3.md'), 'utf8')
 
-// SKILL.md as released in 0.16.1, the last release before 0.17.0: its stock copies must stay `outdated`, not `modified`
+// SKILL.md as released in 0.16.1, the last release before 0.18.0: its stock copies must stay `outdated`, not `modified`
 const skill0161 = await readFile(join(root, 'tests', 'fixtures', 'skill-0.16.1.md'), 'utf8')
 
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
@@ -161,12 +161,22 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
       ]
     )
 
-    // Once a day after a command: a hint on stderr, stdout stays one JSON document
-    const first = await cli(home, project, ['onboarding', 'react', '1=like'])
+    // After a failed command stderr holds the one error document and no hint, also with --no-fail
+    for (const args of [
+      ['onboarding', 'react', '1=like'],
+      ['--no-fail', 'onboarding', 'react', '1=like'],
+    ]) {
+      const failed = await cli(home, project, args)
+      assert.equal(failed.stdout, '', 'stdout holds only data')
+      assert.equal(JSON.parse(failed.stderr).error.code, 'invalid_usage', 'stderr is exactly one JSON document')
+    }
+
+    // Once a day after a command that succeeded: a hint on stderr, stdout stays one JSON document
+    const first = await cli(home, project, ['logout'])
     assert.match(first.stderr, /skills\/giftsofprometheus is older than this CLI\. Run: giftsofprometheus skill update/)
     assert.doesNotMatch(first.stderr, /is available/, 'npx and source runs are not offered a CLI update')
-    JSON.parse(first.stdout)
-    assert.equal((await cli(home, project, ['onboarding', 'react', '1=like'])).stderr, '', 'only once a day')
+    assert.deepEqual(JSON.parse(first.stdout), { signedOut: true })
+    assert.doesNotMatch((await cli(home, project, ['logout'])).stderr, /Update:/, 'only once a day')
 
     const update = JSON.parse((await cli(home, project, ['skill', 'update'])).stdout)
     assert.deepEqual(update.updated, [{ path: '~/.agents/skills/giftsofprometheus', from: '0.1.3' }])
@@ -183,7 +193,7 @@ test('doctor finds installed skills; skill update replaces outdated copies and k
       JSON.parse((await cli(home, project, ['doctor'])).stdout).skills.map(s => s.status),
       ['current', 'current', 'linked']
     )
-    assert.equal((await cli(home, project, ['onboarding', 'react', '1=like'], { GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' })).stderr, '')
+    assert.doesNotMatch((await cli(home, project, ['onboarding', 'react', '1=like'], { GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' })).stderr, /Update:/)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

@@ -63,9 +63,12 @@ test('share commands call the account API with the answer, the access mode and t
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -114,11 +117,11 @@ test('share commands call the account API with the answer, the access mode and t
 
     const count = requests.length
     const badId = await cli(['share', 'delete', '../talks'])
-    assert.equal(badId.code, 1)
+    assert.equal(badId.code, 2)
     assert.equal(requests.length, count, 'a malformed id never reaches the service')
 
     const badMode = await cli(['share', 'visibility', page.id, 'everyone'])
-    assert.equal(badMode.code, 1)
+    assert.equal(badMode.code, 2)
 
     await writeFile(file, 'GATEWAY')
     const before = requests.length

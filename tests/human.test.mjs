@@ -262,7 +262,7 @@ test('without --json commands print text for a person; with --json the same comm
     )
     // The suggested command parses: it reaches the service (404 of the stub), not a usage error
     const suggested = await h.cli(['--json', 'ask', '--q', 'по-русски', '--', 'the core in English'])
-    assert.equal(JSON.parse(suggested.stdout).error.status, 404, suggested.stderr)
+    assert.equal(JSON.parse(suggested.stderr).error.status, 404, suggested.stderr)
 
     const organizer = await h.cli(['talks', 'list', '--organizer', 'lennys-podcast', '--page', '2'])
     assert.match(organizer.stdout, /next: giftsofprometheus talks list --organizer 'lennys-podcast' --page 3\n$/)

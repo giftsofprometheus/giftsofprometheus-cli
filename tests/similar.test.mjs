@@ -53,7 +53,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
       child.stdout.on('data', chunk => (output += chunk))
       child.stderr.on('data', chunk => (errors += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output), stderr: errors }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || errors.trim().split('\n').at(-1)), stderr: errors }))
     })
 
   try {
@@ -91,7 +91,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
 
     const count = requests.length
     const invalid = await cli(['talks', 'content', 'next', '--rec-id', 'not-a-uuid'])
-    assert.equal(invalid.code, 1)
+    assert.equal(invalid.code, 2)
     assert.equal(requests.length, count, 'an invalid recId is refused before any request')
   } finally {
     server.close()

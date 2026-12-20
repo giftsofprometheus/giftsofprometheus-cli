@@ -103,8 +103,8 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
     assert.match(off.output, /project news off, weekly letter off/)
 
     const wrong = await cli(['inbox', 'subscribe', '--mailing', 'ads'])
-    assert.equal(wrong.code, 1)
-    assert.match(JSON.parse(wrong.output).error.message, /updates, digest or all/)
+    assert.equal(wrong.code, 2, 'a bad value is a bad call')
+    assert.match(JSON.parse(wrong.stderr).error.message, /updates, digest or all/)
 
     gateway = true
     const before = requests.length
@@ -112,7 +112,7 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
     gateway = false
     assert.equal(lost.code, 1)
     assert.equal(requests.length - before, 1, 'a read that marks messages read is never repeated')
-    assert.match(JSON.parse(lost.output).error.nextStep, /inbox --include-read/)
+    assert.match(JSON.parse(lost.stderr).error.nextStep, /inbox --include-read/)
 
     const profile = await cli(['profile', 'get'])
     assert.equal(profile.code, 0)

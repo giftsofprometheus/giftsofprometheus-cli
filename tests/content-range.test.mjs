@@ -60,9 +60,12 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -120,7 +123,7 @@ test('talks content cuts the transcript to a stretch or an outline, and ask expl
       [['ask', 'x'.repeat(201)], /longer than 200 characters \(201\)/],
     ]) {
       const result = await cli(args)
-      assert.equal(result.code, 1)
+      assert.equal(result.code, 2)
       assert.match(result.data.error.message, message)
     }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { z } from 'zod'
-import { Command, Option } from 'commander'
+import { Command, InvalidArgumentError, Option } from 'commander'
 import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import * as text from './render.js'
 import { printable } from './render.js'
+import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
@@ -113,6 +114,22 @@ class ApiError extends Error {
   }
 }
 
+/** A call the CLI refuses before any request: an agent fixes the call itself (exit 2) */
+class UsageError extends ApiError {
+  constructor(message: string, nextStep?: string) {
+    super(message, 1, USAGE_CODE, nextStep)
+  }
+}
+
+/** A value of an argument or an option, checked by its schema; a wrong one is a bad call */
+function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
+  const parsed = schema.safeParse(value)
+
+  if (!parsed.success) throw new UsageError(message)
+
+  return parsed.data
+}
+
 // A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
 async function saveJson(file: string, value: Credentials | DeviceLogin | Draft | UpdateState | ClientId | SkillState | Consent) {
   await mkdir(directory, { recursive: true, mode: 0o700 })
@@ -148,7 +165,7 @@ function outputFlag(): OutputMode | undefined {
   const fromOption = options.output !== undefined && program.getOptionValueSource('output') === 'cli' ? options.output : undefined
   const asked = new Set([...(options.json ? ['json' as const] : []), ...(options.text ? ['text' as const] : []), ...(fromOption ? [fromOption] : [])])
 
-  if (asked.size > 1) throw new ApiError('Choose one output mode: --json, --text or -o text|json')
+  if (asked.size > 1) throw new UsageError('Choose one output mode: --json, --text or -o text|json')
 
   return [...asked][0]
 }
@@ -184,12 +201,12 @@ async function request(
   { timeoutMs = 30_000, retry = true }: { timeoutMs?: number; retry?: boolean } = {}
 ): Promise<unknown> {
   if (!path.startsWith('/') || path.includes('\\'))
-    throw new ApiError(`Invalid API path: pass a full path starting with ${publicApi.join(', ')}, e.g. /api/knowledge/profile`)
+    throw new UsageError(`Invalid API path: pass a full path starting with ${publicApi.join(', ')}, e.g. /api/knowledge/profile`)
   const target = new URL(base + path)
 
   // Checked after URL normalization, so `..` cannot leave the public API
   if (target.origin !== new URL(base).origin || !publicApi.some(prefix => target.pathname.startsWith(prefix)))
-    throw new ApiError(`Path must start with ${publicApi.join(', ')}`)
+    throw new UsageError(`Path must start with ${publicApi.join(', ')}`)
 
   if (target.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
   const credential = authenticated ? await stored() : null
@@ -326,6 +343,44 @@ const SIGN_IN_STEPS =
 
 const interactive = () => !jsonMode() && personAtTerminal(process.env, Boolean(process.stdin.isTTY), Boolean(process.stderr.isTTY))
 
+/** The exit code of the run, softened by `--no-fail`; the last call wins */
+function exit(code: ExitCode) {
+  process.exitCode = softened(code, program.opts<{ fail?: boolean }>().fail === false)
+}
+
+// A result that is not an error but needs a person (3) or is still waiting (4): set by the command, applied after its output
+let resultExit: ExitCode = EXIT.ok
+
+const awaitPerson = () => (resultExit = EXIT.person)
+
+// Set by any printed error: the update notice is skipped then, so stderr holds the one error document
+let failed = false
+
+/** The error as one document: on stderr in JSON mode, so stdout holds only data; as lines for a person in text mode */
+function printError(error: {
+  message: string
+  status: number
+  code?: string
+  nextStep?: string
+  findings?: Array<{ kind: string; excerpt: string; line: number }>
+}) {
+  const { message, status, code, nextStep, findings } = error
+
+  failed = true
+
+  if (jsonMode())
+    console.error(
+      JSON.stringify({ error: { message, status, ...(code ? { code } : {}), ...(nextStep ? { nextStep } : {}), ...(findings ? { findings } : {}) } })
+    )
+  else {
+    console.error(printable(message))
+
+    for (const found of findings ?? []) console.error(`  line ${found.line}: ${found.kind} ${found.excerpt}`)
+
+    if (nextStep) console.error(`Next: ${printable(nextStep)}`)
+  }
+}
+
 function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, render?: Render<Args>) {
   return async (...args: Args) => {
     try {
@@ -338,8 +393,11 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
         console.error(`Sign-in needed. Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
         await waitLogin(device)
         console.error(text.signedIn({ signedIn: true }))
+        resultExit = EXIT.ok
         out(await fn(...args), render, args)
       }
+
+      exit(resultExit)
     } catch (e) {
       hints.length = 0
       const message = e instanceof Error ? e.message : 'Unknown error'
@@ -349,21 +407,14 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
       const signIn = jsonMode() ? SIGN_IN_STEPS : `sign in with ${cmd()} login, then repeat this command`
       const nextStep = status === 401 ? signIn : e instanceof ApiError ? e.nextStep : undefined
 
-      const findings = e instanceof ApiError ? e.findings : undefined
-
-      if (jsonMode())
-        console.log(
-          JSON.stringify({ error: { message, status, ...(code ? { code } : {}), ...(nextStep ? { nextStep } : {}), ...(findings ? { findings } : {}) } })
-        )
-      else {
-        console.error(printable(message))
-
-        for (const found of findings ?? []) console.error(`  line ${found.line}: ${found.kind} ${found.excerpt}`)
-
-        if (nextStep) console.error(`Next: ${printable(nextStep)}`)
-      }
-
-      process.exitCode = 1
+      printError({
+        message,
+        status,
+        ...(code ? { code } : {}),
+        ...(nextStep ? { nextStep } : {}),
+        ...(e instanceof ApiError && e.findings ? { findings: e.findings } : {}),
+      })
+      exit(exitFor(status, code))
     }
   }
 }
@@ -785,12 +836,15 @@ const loginPrompt = (device: DeviceLogin) => ({
 
 /** Without a flag: start and wait in one run. `--start` returns the link at once so an agent can show it; `--wait` finishes that login */
 async function login(options: { start?: boolean; wait?: boolean }) {
-  if (options.start && options.wait) throw new ApiError('Use either --start or --wait')
+  if (options.start && options.wait) throw new UsageError('Use either --start or --wait')
 
   if (options.wait) {
     const device = await readState(pendingLogin, deviceLoginSchema)
 
-    if (!device) throw new ApiError('No pending login: run giftsofprometheus login --start first')
+    // The login finished in another run: nothing to wait for
+    if (!device && (await stored())) return { signedIn: true }
+
+    if (!device) throw new UsageError('No pending login: run giftsofprometheus login --start first')
 
     return waitLogin(device)
   }
@@ -799,6 +853,8 @@ async function login(options: { start?: boolean; wait?: boolean }) {
 
   if (options.start) {
     await saveJson(pendingLogin, device)
+    // The user confirms the code in the browser: the agent ends its turn here (exit 3)
+    awaitPerson()
 
     return loginPrompt(device)
   }
@@ -863,11 +919,25 @@ async function resolveTalk(value: string) {
 // The service checks the recId against its own deliveries; the CLI only refuses what cannot be one
 const recIdOption = z.uuid()
 
+/** `--rec-id` checked while parsing, so a typo exits 2 before any request */
+function recIdArg(value: string) {
+  if (!recIdOption.safeParse(value).success) throw new InvalidArgumentError('the recId of a list is a UUID')
+
+  return value
+}
+
+/** `--page` and `--limit` checked while parsing; the value stays a string for the URL and the next-page command */
+function positiveArg(value: string) {
+  if (!/^[1-9]\d{0,5}$/.test(value)) throw new InvalidArgumentError('expected a whole number from 1')
+
+  return value
+}
+
 /** The content query: `part=outline` asks the service for the chapters without the transcript, which it does not count as a read */
 function contentQuery(recId: string | undefined, outline: boolean | undefined) {
   const params = new URLSearchParams()
 
-  if (recId !== undefined) params.set('recId', recIdOption.parse(recId))
+  if (recId !== undefined) params.set('recId', input(recIdOption, recId, '--rec-id is the recId UUID of a list'))
 
   if (outline) params.set('part', 'outline')
   const query = params.toString()
@@ -877,8 +947,10 @@ function contentQuery(recId: string | undefined, outline: boolean | undefined) {
 
 async function event(talk: string, type: 'bookmark' | 'unbookmark' | 'like' | 'dislike' | 'not_interested' | 'clear_reaction', recId?: string) {
   const item = await resolveTalk(talk)
+
   // With a recId the service takes the context from that list; `similar` only passes its check
-  const source = recId === undefined ? { context: 'talk_page' } : { context: 'similar', recId: recIdOption.parse(recId) }
+  const source =
+    recId === undefined ? { context: 'talk_page' } : { context: 'similar', recId: input(recIdOption, recId, '--rec-id is the recId UUID of a list') }
 
   return request('/api/knowledge/events', 'POST', [{ id: randomUUID(), type, talkId: item.id, ...source }])
 }
@@ -898,6 +970,7 @@ program
   .option('--json', 'JSON output: one document on stdout; the default for agents and pipes')
   .option('--text', 'text for a person, also in a pipe or under an agent')
   .addOption(new Option('-o, --output <mode>', 'output mode').choices(OUTPUT_MODES).env('GOP_OUTPUT'))
+  .option('--no-fail', 'exit 0 instead of 1, 3 or 4, for CI; the error is printed as usual')
 
 program
   .command('login')
@@ -1018,9 +1091,9 @@ program
 
         for (const value of queries) params.append('q', value)
 
-        if (options.limit !== undefined) params.set('limit', number.parse(options.limit))
+        if (options.limit !== undefined) params.set('limit', input(number, options.limit, '--limit is a whole number'))
 
-        if (options.perTalk !== undefined) params.set('perTalk', number.parse(options.perTalk))
+        if (options.perTalk !== undefined) params.set('perTalk', input(number, options.perTalk, '--per-talk is a whole number'))
 
         const result = await request(`/api/knowledge/passages?${params}`)
 
@@ -1046,20 +1119,20 @@ const emptyAskHint = () =>
 function askQueries(values: string[]) {
   const queries = values.map(value => value.trim())
 
-  if (queries.some(value => !value)) throw new ApiError('Empty formulation: the query and every --q need text')
+  if (queries.some(value => !value)) throw new UsageError('Empty formulation: the query and every --q need text')
 
   if (queries.length > 3)
-    throw new ApiError(`ask takes at most 3 formulations in total: the query and up to two --q. Got ${queries.length}; drop ${queries.length - 3}.`)
+    throw new UsageError(`ask takes at most 3 formulations in total: the query and up to two --q. Got ${queries.length}; drop ${queries.length - 3}.`)
   const long = queries.find(value => value.length > 200)
 
-  if (long !== undefined) throw new ApiError(`A formulation is longer than 200 characters (${long.length}); shorten it`)
+  if (long !== undefined) throw new UsageError(`A formulation is longer than 200 characters (${long.length}); shorten it`)
 
   return queries
 }
 
 /** Seconds as `90`, `1:30` or `1:02:03` */
 function seconds(value: string) {
-  if (!/^\d+(:\d{1,2}){0,2}$/.test(value)) throw new ApiError(`Invalid time "${value}": use seconds (90), m:ss (1:30) or h:mm:ss (1:02:03)`)
+  if (!/^\d+(:\d{1,2}){0,2}$/.test(value)) throw new UsageError(`Invalid time "${value}": use seconds (90), m:ss (1:30) or h:mm:ss (1:02:03)`)
 
   return value.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 }
@@ -1091,7 +1164,7 @@ withFilters(
   talks
     .command('list')
     .description('List published talks, page by page, of the whole catalog or of a topic, conference or organizer')
-    .option('--page <page>', 'page number', '1')
+    .option('--page <page>', 'page number', positiveArg, '1')
 ).action(
   run(
     (options: CatalogFilters) =>
@@ -1109,12 +1182,12 @@ withFilters(
       'Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words'
     )
     .argument('<query>')
-    .option('--page <page>', 'page number', '1')
+    .option('--page <page>', 'page number', positiveArg, '1')
 ).action(
   run(
     async (query: string, options: CatalogFilters) => {
       // The service answers an empty query with the whole catalog, which an agent would take for search results
-      if (!query.trim()) throw new ApiError('Empty search query. To browse the catalog, use: giftsofprometheus talks list')
+      if (!query.trim()) throw new UsageError('Empty search query. To browse the catalog, use: giftsofprometheus talks list')
 
       const result = await request(
         `/api/knowledge/talks?${[`q=${encodeURIComponent(query)}`, `page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`
@@ -1226,7 +1299,7 @@ talks
   .command('content')
   .description('Read the transcript with chapters and timestamps; requires login')
   .argument('<slug-or-id>')
-  .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)')
+  .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)', recIdArg)
   .option('--from <time>', 'keep transcript segments that start at or after this time: seconds, m:ss or h:mm:ss')
   .option('--to <time>', 'keep transcript segments that start before this time')
   .option('--outline', 'speakers, chapters and publication without the transcript; not counted as reading the talk')
@@ -1237,7 +1310,7 @@ talks
         const from = options.from === undefined ? 0 : seconds(options.from) * 1000
         const to = options.to === undefined ? Infinity : seconds(options.to) * 1000
 
-        if (from >= to) throw new ApiError('--from must be earlier than --to')
+        if (from >= to) throw new UsageError('--from must be earlier than --to')
         const talk = await resolveTalk(id)
         const raw = await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${query}`, 'POST')
         const whole = !options.outline && options.from === undefined && options.to === undefined
@@ -1303,11 +1376,11 @@ talks
   .description('Record what the user said about a talk: like, dislike, not-interested or clear')
   .argument('<slug-or-id>')
   .argument('<reaction>', Object.keys(reactionTypes).join(' | '))
-  .option('--rec-id <recId>', 'recId of the list the talk came from')
+  .option('--rec-id <recId>', 'recId of the list the talk came from', recIdArg)
   .action(
     run(
       async (id: string, reaction: string, options: { recId?: string }) => {
-        const type = z.enum(['like', 'dislike', 'not-interested', 'clear']).parse(reaction)
+        const type = input(z.enum(['like', 'dislike', 'not-interested', 'clear']), reaction, 'The reaction is like, dislike, not-interested or clear')
 
         return event(id, reactionTypes[type], options.recId)
       },
@@ -1321,8 +1394,8 @@ const favorites = program.command('favorites').description('Manage bookmarks')
 favorites
   .command('list')
   .description('List saved talks')
-  .option('--page <page>', 'page number', '1')
-  .option('--limit <limit>', 'page size, max 50', '20')
+  .option('--page <page>', 'page number', positiveArg, '1')
+  .option('--limit <limit>', 'page size, max 50', positiveArg, '20')
   .action(
     run(
       (o: { page: string; limit: string }) => request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`),
@@ -1341,7 +1414,7 @@ favorites
   .command('add')
   .description('Save a talk to favorites')
   .argument('<slug-or-id>')
-  .option('--rec-id <recId>', 'recId of the list the talk came from')
+  .option('--rec-id <recId>', 'recId of the list the talk came from', recIdArg)
   .action(
     run(
       (id: string, options: { recId?: string }) => event(id, 'bookmark', options.recId),
@@ -1378,18 +1451,22 @@ type ProfileOptions = { interest: string[]; removeInterest: string[]; queryText?
 
 // Flags only, no file input: an agent steered by untrusted text cannot be made to upload a local file
 async function updateProfile(o: ProfileOptions) {
+  // A bad level exits 2 before the profile is read, so a guest is not sent to sign in for a call that would fail anyway
+  const changes = o.interest.map(entry => {
+    const [topic, level, ...rest] = entry.split('=')
+    const parsed = levels.safeParse(level)
+
+    if (!topic || rest.length || !parsed.success) throw new UsageError(`Invalid --interest ${printable(entry)}: use topic=high|interested|not_interested`)
+
+    return [topic, parsed.data] as const
+  })
+
   const current = currentProfile.parse(await request('/api/knowledge/profile'))
   const interests = new Map(current.interests.flatMap(i => (i.topic ? [[i.topic, i.level] as const] : [])))
 
   for (const topic of o.removeInterest) interests.delete(topic)
 
-  for (const entry of o.interest) {
-    const [topic, level, ...rest] = entry.split('=')
-    const parsed = levels.safeParse(level)
-
-    if (!topic || rest.length || !parsed.success) throw new ApiError(`Invalid --interest ${printable(entry)}: use topic=high|interested|not_interested`)
-    interests.set(topic, parsed.data)
-  }
+  for (const [topic, level] of changes) interests.set(topic, level)
 
   return request('/api/knowledge/profile', 'PUT', {
     interests: [...interests].map(([topic, level]) => ({ topic, level })),
@@ -1456,7 +1533,7 @@ function brief(t: z.infer<typeof card>) {
 async function currentDraft(): Promise<Draft> {
   const draft = await readState(onboardingDraft, draftSchema)
 
-  if (!draft) throw new ApiError('No onboarding draft: run giftsofprometheus onboarding deck first')
+  if (!draft) throw new UsageError('No onboarding draft: run giftsofprometheus onboarding deck first')
 
   return draft
 }
@@ -1468,7 +1545,7 @@ async function onboardingDeck(o: { interest: string[]; queryText?: string }) {
     const [topic, level, ...rest] = entry.split('=')
     const parsed = draftLevels.safeParse(level)
 
-    if (!topic || rest.length || !parsed.success) throw new ApiError(`Invalid --interest ${printable(entry)}: use topic=interested|not_interested`)
+    if (!topic || rest.length || !parsed.success) throw new UsageError(`Invalid --interest ${printable(entry)}: use topic=interested|not_interested`)
     interests.set(topic, parsed.data)
   }
 
@@ -1492,7 +1569,7 @@ async function onboardingReact(answers: string[]) {
     const reaction = reactions.or(z.literal('skip')).safeParse(value)
 
     if (!/^\d+$/.test(number ?? '') || talkId === undefined || rest.length || !reaction.success)
-      throw new ApiError(`Invalid answer ${printable(answer)}: use <card 1-${draft.deck.length}>=like|dislike|skip`)
+      throw new UsageError(`Invalid answer ${printable(answer)}: use <card 1-${draft.deck.length}>=like|dislike|skip`)
 
     if (reaction.data === 'skip') chosen.delete(talkId)
     else chosen.set(talkId, reaction.data)
@@ -1624,7 +1701,7 @@ const inboxMailing = z.enum(['updates', 'digest', 'all'])
 const switchInbox = (on: boolean) => (o: { mailing: string }) => {
   const mailing = inboxMailing.safeParse(o.mailing)
 
-  if (!mailing.success) throw new ApiError('--mailing is updates, digest or all')
+  if (!mailing.success) throw new UsageError('--mailing is updates, digest or all')
 
   return request('/api/knowledge/inbox/subscription', 'POST', { on, mailing: mailing.data })
 }
@@ -1663,7 +1740,7 @@ mailingsCommand
           .object({ mailing: inboxMailing, on: z.enum(['on', 'off']).transform(value => value === 'on'), channel: z.enum(['email', 'agent']) })
           .safeParse({ mailing, on: state, channel: o.channel })
 
-        if (!input.success) throw new ApiError('Use: mailings set <digest|updates|all> <on|off> [--channel email|agent]')
+        if (!input.success) throw new UsageError('Use: mailings set <digest|updates|all> <on|off> [--channel email|agent]')
 
         return request('/api/knowledge/mailings', 'POST', input.data)
       },
@@ -1702,7 +1779,13 @@ telegramCommand
       async (o: { wait?: boolean }) => {
         const state = await telegramState('/api/knowledge/telegram/link', 'POST')
 
-        if (!o.wait || !state.link) return state
+        if (!o.wait || !state.link) {
+          // The user opens the link in Telegram and presses Start: a person acts next (exit 3)
+          if (!state.linked && state.link) awaitPerson()
+
+          return state
+        }
+
         console.error(`Open in Telegram and press Start: ${printable(state.link.url)}`)
 
         return await waitTelegram(Date.parse(state.link.expiresAt))
@@ -1792,7 +1875,7 @@ program
         const links = [...new Set(o.link.map(link => link.trim()).filter(Boolean))]
         const problem = links.map(suggestLinkProblem).find(Boolean)
 
-        if (problem) throw new ApiError(problem)
+        if (problem) throw new UsageError(problem)
 
         const input = z
           .object({
@@ -1803,7 +1886,7 @@ program
           .safeParse({ text: words.join(' '), links, query: o.query })
 
         if (!input.success)
-          throw new ApiError(`Use: suggest [--link <https://…>]… [--query <query>] -- '<3-2000 characters>' (at most ${SUGGEST_LINKS_MAX} links)`)
+          throw new UsageError(`Use: suggest [--link <https://…>]… [--query <query>] -- '<3-2000 characters>' (at most ${SUGGEST_LINKS_MAX} links)`)
 
         return sendSuggestion(input.data)
       },
@@ -1826,7 +1909,7 @@ program
 const SHARES = '/api/account/shared-answers'
 
 const shareId = (id: string) => {
-  if (!/^[1-9A-HJ-NP-Za-km-z]{12}$/.test(id)) throw new ApiError('A page id is 12 characters from its address /shared/<id>; see share list')
+  if (!/^[1-9A-HJ-NP-Za-km-z]{12}$/.test(id)) throw new UsageError('A page id is 12 characters from its address /shared/<id>; see share list')
 
   return id
 }
@@ -1835,9 +1918,9 @@ const shareId = (id: string) => {
 async function answerMarkdown(file: string) {
   const markdown = file === '-' ? await readStdin() : await readFile(resolve(file), 'utf8')
 
-  if (Buffer.byteLength(markdown, 'utf8') > 5 * 1024 * 1024) throw new ApiError('The answer is larger than 5 MB')
+  if (Buffer.byteLength(markdown, 'utf8') > 5 * 1024 * 1024) throw new UsageError('The answer is larger than 5 MB')
 
-  if (!markdown.trim()) throw new ApiError('The answer file is empty')
+  if (!markdown.trim()) throw new UsageError('The answer file is empty')
 
   return markdown
 }
@@ -1856,7 +1939,8 @@ const detectedAgent = () => detectAgent(process.env).name
 type AccessOptions = { visibility?: string; password?: string; confirmPublic?: boolean }
 
 function accessBody(options: AccessOptions) {
-  if (options.visibility && !['unlisted', 'password', 'public'].includes(options.visibility)) throw new ApiError('Access is one of: unlisted, password, public')
+  if (options.visibility && !['unlisted', 'password', 'public'].includes(options.visibility))
+    throw new UsageError('Access is one of: unlisted, password, public')
   // A password alone means the password mode; with another mode the service refuses it
   // An empty --password (an unset variable) is sent as is, so the service refuses it instead of publishing without one
   const visibility = options.visibility ?? (options.password !== undefined ? 'password' : undefined)
@@ -1939,7 +2023,7 @@ share
         ...(options.file !== undefined ? { markdown: await answerMarkdown(options.file) } : {}),
       }
 
-      if (!Object.keys(body).length) throw new ApiError('Pass --title, --question or --file')
+      if (!Object.keys(body).length) throw new UsageError('Pass --title, --question or --file')
 
       return request(`${SHARES}/${shareId(id)}`, 'PATCH', body, true, { timeoutMs: 60_000 })
     }, shareView)
@@ -2059,7 +2143,7 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
  * Only a SKILL.md of this skill is changed; a copy that cannot be written is reported with a command for the user.
  */
 async function personalizeSkill(o: { file: string; reading?: string }) {
-  if (o.reading !== undefined && o.reading !== 'agree' && o.reading !== 'decline') throw new ApiError('--reading takes agree or decline')
+  if (o.reading !== undefined && o.reading !== 'agree' && o.reading !== 'decline') throw new UsageError('--reading takes agree or decline')
   const answer: Reading | undefined = o.reading === 'agree' ? 'agreed' : o.reading === 'decline' ? 'declined' : undefined
 
   return withSkillLock(() => personalizeLocked(o.file, answer))
@@ -2075,10 +2159,10 @@ async function personalizeLocked(path: string, answer: Reading | undefined) {
   try {
     text = await readFile(file, 'utf8')
   } catch {
-    throw new ApiError(`No skill file at ${file}`)
+    throw new UsageError(`No skill file at ${file}`)
   }
 
-  if (!/^---\r?\nname: giftsofprometheus\r?\n/.test(text)) throw new ApiError(`${file} is not the giftsofprometheus skill`)
+  if (!/^---\r?\nname: giftsofprometheus\r?\n/.test(text)) throw new UsageError(`${file} is not the giftsofprometheus skill`)
   const line = skillDescription(text)
 
   if (!line) throw new ApiError(`${file} has no description line`)
@@ -2160,13 +2244,22 @@ program.hook('preAction', (_, action) => {
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
 
+// Ctrl-C ends the run at once; a wait for a person stays on the service and continues with --wait
+process.on('SIGINT', () => process.exit(EXIT.interrupted))
+
 program
   .parseAsync()
-  .then(() => (skipNotice ? undefined : updateNotice()))
+  .then(() => (skipNotice || failed ? undefined : updateNotice()))
   .catch(e => {
-    if (e.code === 'commander.helpDisplayed' || e.code === 'commander.version') return
+    const thrown = z.object({ code: z.string() }).safeParse(e)
+    const thrownCode = thrown.success ? thrown.data.code : ''
 
-    if (jsonMode()) console.log(JSON.stringify({ error: { message: e.message, status: 1 } }))
-    else if (!e.code?.startsWith('commander.')) console.error(printable(String(e.message)))
-    process.exitCode = 1
+    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') return
+    const commander = thrownCode.startsWith('commander.')
+    const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
+    const message = printable(String(e.message)).replace(/^error: /, '')
+
+    // A person already read commander's own message with the usage line
+    if (jsonMode() || !commander) printError({ message, status: 1, ...(usage ? { code: USAGE_CODE } : {}) })
+    exit(usage ? EXIT.usage : EXIT.error)
   })

@@ -50,9 +50,12 @@ test('CLI validates credentials and business responses while preserving raw JSON
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -77,7 +80,7 @@ test('CLI validates credentials and business responses while preserving raw JSON
 
     for (const path of ['/api/users', '/api/knowledge/../users', '/api/knowledge/%2e%2e/graphql', 'http://example.com/api/knowledge/talks']) {
       const outside = await cli(['request', path])
-      assert.equal(outside.code, 1, path)
+      assert.equal(outside.code, 2, path)
       assert.ok(outside.data.error.message, path)
     }
 
@@ -138,9 +141,12 @@ test('ask and catalog search send the saved session and validate options before 
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -169,7 +175,7 @@ test('ask and catalog search send the saved session and validate options before 
       ['ask', 'a', '--limit', 'x'],
       ['ask', 'a', '--per-talk', 'x'],
     ])
-      assert.equal((await cli(args)).code, 1)
+      assert.equal((await cli(args)).code, 2)
     assert.equal(requests.length, count)
   } finally {
     server.close()
