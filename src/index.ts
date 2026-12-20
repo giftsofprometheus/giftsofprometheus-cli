@@ -135,7 +135,8 @@ class ApiError extends Error {
 /** A call the CLI refuses before any request: an agent fixes the call itself (exit 2) */
 class UsageError extends ApiError {
   constructor(message: string, nextStep?: string) {
-    super(message, 1, USAGE_CODE, nextStep)
+    // `status` of a CLI error is its exit code: 2, as the exit of a bad call
+    super(message, EXIT.usage, USAGE_CODE, nextStep)
   }
 }
 
@@ -292,8 +293,8 @@ async function request(
       if (timedOut && left < timeoutMs) throw new DeadlineReached()
 
       // A refused or reset connection never reached the service, so any method may repeat. A timeout may have, and an
-      // answer that broke off after its headers did, so neither does
-      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut && response === undefined) {
+      // answer that broke off after its headers did, so neither does, except a GET: a read is safe to repeat
+      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut && (response === undefined || method === 'GET')) {
         await pause(RETRY_DELAYS_MS[attempt - 1])
         continue
       }
@@ -3132,6 +3133,6 @@ program
     const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
 
     // A person already read commander's own message with the usage line
-    if (jsonMode() || !commander) printError({ message, status: 1, ...(usage ? { code: USAGE_CODE } : {}) })
+    if (jsonMode() || !commander) printError({ message, status: usage ? EXIT.usage : EXIT.error, ...(usage ? { code: USAGE_CODE } : {}) })
     exit(usage ? EXIT.usage : EXIT.error)
   })

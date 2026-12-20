@@ -10,7 +10,7 @@ import { waitFor } from '../dist/wait.js'
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
-test('a wait without a limit polls once more at the expiry and ends expired, never as a limit', async () => {
+test('a wait without a limit polls once more just before the expiry and ends expired, never as a limit', async () => {
   let clock = 0
   const polls = []
 
@@ -24,7 +24,7 @@ test('a wait without a limit polls once more at the expiry and ends expired, nev
   })
 
   assert.deepEqual(result, { expired: true })
-  assert.deepEqual(polls, [0, 4000], 'the last poll goes out at the expiry')
+  assert.deepEqual(polls, [0, 2500], 'the last poll goes out 1.5 s before the expiry, so a code confirmed then still signs in')
 
   // A wait whose own limit comes first still stops there, to be continued
   clock = 0
