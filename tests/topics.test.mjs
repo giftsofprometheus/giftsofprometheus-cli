@@ -85,7 +85,9 @@ test('the answer rules reach both surfaces', () => {
   // What MCP returns: a card ends with "Talk page:", passages and paragraphs carry "Cite:", Speakers is "Name — Job title, Company"
   assert.match(renderTopic(answer, 'mcp'), /A talk card has no "Cite:" line: it ends with "Talk page:"/)
   assert.match(renderTopic(answer, 'mcp'), /`Name — Job title, Company`/)
-  assert.match(renderTopic(answer, 'cli'), /passage `url` from `ask`/)
+  // The CLI and the service give ready links: the skill names them and builds none
+  assert.match(renderTopic(answer, 'cli'), /the `url` of the passage \(`ask`\) or of the transcript paragraph \(`talks content`\)/)
+  assert.doesNotMatch(renderTopic(answer, 'cli'), /startMs \/ 1000|`&t=/)
 })
 
 test('the texts carry no development context', async () => {

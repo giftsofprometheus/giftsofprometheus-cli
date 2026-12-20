@@ -63,5 +63,5 @@ Then the task offer, then the feed.
 Make at most one of these offers per message, and never in the same message as the rating question; when both are due, make the offer and ask the rating question in a later message.
 <!-- cli -->
 
-Commands print the suggested next command on stderr. It is a hint for you; do not run a change without the user. When the user picks a talk from the feed, open it with the `recId` of that feed.
+Commands give the suggested next command in `next`. It is a hint for you; do not run a change without the user. When the user picks a talk from the feed, open it with the `recId` of that feed.
 <!-- /cli -->

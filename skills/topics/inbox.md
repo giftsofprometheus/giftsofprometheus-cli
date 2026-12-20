@@ -16,7 +16,7 @@ giftsofprometheus inbox                  # unread messages; returned messages co
 giftsofprometheus inbox --include-read   # also the last 10 read ones
 ```
 
-- When stderr of any command says `Inbox: N unread messages…`, finish the user's request first, then say in one line that Gifts of Prometheus sent N messages and offer to relay them. Run `inbox` when they agree, or at once when they asked to check the inbox. The line repeats with every command until the messages are read: offer once per conversation, and if the user declines, do not mention it again in this conversation.
+- When `next` (or stderr) of any command says `Inbox: N unread messages…`, finish the user's request first, then say in one line that Gifts of Prometheus sent N messages and offer to relay them. Run `inbox` when they agree, or at once when they asked to check the inbox. The line repeats with every command until the messages are read: offer once per conversation, and if the user declines, do not mention it again in this conversation.
 - If `inbox` fails, the messages may already be marked read: run `inbox --include-read` before telling the user there is nothing.
 <!-- /cli -->
 <!-- mcp -->
