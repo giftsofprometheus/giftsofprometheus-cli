@@ -205,8 +205,14 @@ async function request(
   body?: unknown,
   authenticated = true,
   // An optional report (`skill personalize`) waits briefly and never repeats. `deadline` is the end of a wait for a person:
-  // the request and its repeats stop there, so `--timeout` bounds the whole wait
-  { timeoutMs = 30_000, retry = true, deadline = Infinity }: { timeoutMs?: number; retry?: boolean; deadline?: number } = {}
+  // the request and its repeats stop there, so `--timeout` bounds the whole wait. `anonymous` sends nothing that ties the
+  // request to the user: no session, no installation id, no topics of the skill
+  {
+    timeoutMs = 30_000,
+    retry = true,
+    deadline = Infinity,
+    anonymous = false,
+  }: { timeoutMs?: number; retry?: boolean; deadline?: number; anonymous?: boolean } = {}
 ): Promise<unknown> {
   if (!path.startsWith('/') || path.includes('\\'))
     throw new UsageError(`Invalid API path: pass a full path starting with ${publicApi.join(', ')}, e.g. /api/knowledge/profile`)
@@ -217,14 +223,14 @@ async function request(
     throw new UsageError(`Path must start with ${publicApi.join(', ')}`)
 
   if (target.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
-  const credential = authenticated ? await stored() : null
+  const credential = authenticated && !anonymous ? await stored() : null
   const headers = new Headers({ 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` })
 
   if (credential) headers.set('Authorization', `Bearer ${credential.token}`)
-  const installation = await installationId()
+  const installation = anonymous ? null : await installationId()
 
   if (installation) headers.set('X-Client-Id', installation)
-  const tail = await skillTailHeader()
+  const tail = anonymous ? null : await skillTailHeader()
 
   if (tail) headers.set('X-Skill-Tail', tail)
 
@@ -259,7 +265,7 @@ async function request(
         continue
       }
 
-      throw new ApiError(`The service is unreachable: ${e instanceof Error ? e.message : 'network error'}. Try again in a minute.`)
+      throw new TransportError(`The service is unreachable: ${e instanceof Error ? e.message : 'network error'}. Try again in a minute.`)
     }
 
     const data = await response.json().catch(() => ({}))
@@ -293,7 +299,7 @@ async function request(
         continue
       }
 
-      throw new ApiError(`The service is temporarily unavailable (HTTP ${response.status}). Try again in a minute.`, response.status)
+      throw new TransportError(`The service is temporarily unavailable (HTTP ${response.status}). Try again in a minute.`, response.status)
     }
 
     const message = failure.success ? failure.data.error_description || failure.data.error || `HTTP ${response.status}` : `HTTP ${response.status}`
@@ -317,6 +323,9 @@ async function request(
 }
 
 // Two repeats after a gateway error or a connection failure: a deploy switch or a dropped keep-alive connection passes in seconds
+/** The service could not be reached or its proxy failed: a matter of the network, not of the CLI */
+class TransportError extends ApiError {}
+
 /** A wait for a person reached its `--timeout` while a request was out or before a repeat; a wait ends there with exit 4 */
 class DeadlineReached extends ApiError {
   constructor() {
@@ -435,20 +444,45 @@ const awaitPerson = () => (resultExit = EXIT.person)
 let failed = false
 
 /** The error as one document: on stderr in JSON mode, so stdout holds only data; as lines for a person in text mode */
+// The command that runs, for the `feedback` of its errors; unknown when commander refused the call before it
+let currentCommand: string | undefined
+
+/**
+ * A ready command an agent runs to tell the project where the CLI let it down, as hog does. The agent fills in what went
+ * wrong; the skill says when to send it. Not on errors of `feedback` itself.
+ */
+function feedbackCommand(): string | undefined {
+  if (currentCommand === 'feedback') return undefined
+
+  return `${cmd()} feedback${currentCommand ? ` --command ${shellQuote(currentCommand)}` : ''} -- '${FEEDBACK_PLACEHOLDER}'`
+}
+
 function printError(error: {
   message: string
   status: number
   code?: string
   nextStep?: string
   findings?: Array<{ kind: string; excerpt: string; line: number }>
+  /** A failure of the CLI that the project may want to hear about: exit 1 and not the network */
+  reportable?: boolean
 }) {
   const { message, status, code, nextStep, findings } = error
+  const feedback = error.reportable ? feedbackCommand() : undefined
 
   failed = true
 
   if (jsonMode())
     console.error(
-      JSON.stringify({ error: { message, status, ...(code ? { code } : {}), ...(nextStep ? { nextStep } : {}), ...(findings ? { findings } : {}) } })
+      JSON.stringify({
+        error: {
+          message,
+          status,
+          ...(code ? { code } : {}),
+          ...(nextStep ? { nextStep } : {}),
+          ...(findings ? { findings } : {}),
+          ...(feedback ? { feedback } : {}),
+        },
+      })
     )
   else {
     console.error(printable(message))
@@ -485,14 +519,17 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
       const signIn = jsonMode() ? SIGN_IN_STEPS : `sign in with ${cmd()} login, then repeat this command`
       const nextStep = status === 401 ? signIn : e instanceof ApiError ? e.nextStep : undefined
 
+      const exitCode = exitFor(status, code)
+
       printError({
         message,
         status,
         ...(code ? { code } : {}),
         ...(nextStep ? { nextStep } : {}),
         ...(e instanceof ApiError && e.findings ? { findings: e.findings } : {}),
+        reportable: exitCode === EXIT.error && !(e instanceof TransportError || e instanceof DeadlineReached),
       })
-      exit(exitFor(status, code))
+      exit(exitCode)
     }
   }
 }
@@ -2210,6 +2247,61 @@ program
     )
   )
 
+// ── feedback: what an agent tells the project about the CLI ──
+
+const FEEDBACK_TEXT_MAX = 2000
+
+const FEEDBACK_COMMAND_MAX = 200
+
+const FEEDBACK_PLACEHOLDER = '<what went wrong and what you expected>'
+
+program
+  .command('feedback')
+  .description(
+    'Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Anonymous: sends no session and nothing of the user; a JSON error of the CLI carries a ready feedback command'
+  )
+  .argument('<text...>', 'what went wrong and what was expected, 3-2000 characters; - reads it from stdin')
+  .option('--command <command>', 'the command that failed, e.g. "talks search"')
+  .action(
+    run(
+      async (words: string[], o: { command?: string }) => {
+        const given = words.length === 1 && words[0] === '-' ? await readStdin() : words.join(' ')
+
+        const input = z
+          .object({ text: z.string().trim().min(3).max(FEEDBACK_TEXT_MAX), command: z.string().trim().min(1).max(FEEDBACK_COMMAND_MAX).optional() })
+          .safeParse({ text: given, command: o.command })
+
+        if (!input.success)
+          throw new UsageError(`Use: feedback [--command <command>] -- '<3-${FEEDBACK_TEXT_MAX} characters>' (or - to read the text from stdin)`)
+
+        // The ready command of an error, sent as it is
+        if (input.data.text.includes(FEEDBACK_PLACEHOLDER)) throw new UsageError(`Replace ${FEEDBACK_PLACEHOLDER} with what went wrong and what you expected`)
+
+        const agent = detectedAgent()
+
+        // Anonymous: no session, so the project never learns whose agent wrote it. Never repeated, so it arrives once
+        return request(
+          '/api/knowledge/feedback',
+          'POST',
+          { text: input.data.text, ...(input.data.command ? { command: input.data.command } : {}), version, ...(agent ? { agent } : {}) },
+          false,
+          { retry: false, anonymous: true }
+        ).catch(e => {
+          // A service from before feedback: the path is unknown there, and a repeat cannot help
+          if (e instanceof ApiError && e.status === 404)
+            throw new ApiError(
+              'This version of the service does not take feedback yet',
+              404,
+              'feedback_unavailable',
+              'Do not send it again; go on with the task'
+            )
+          throw e
+        })
+      },
+      () => 'Thank you: the feedback reached the project.'
+    )
+  )
+
 program
   .command('feed')
   .description('Get personalized recommendations')
@@ -2572,6 +2664,7 @@ for (const command of runnable(program)) {
 let skipNotice = false
 
 program.hook('preAction', (_, action) => {
+  currentCommand = commandPath(action)
   resolvedOutput = resolveOutput(outputFlag(), process.env, Boolean(process.stdout.isTTY))
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
@@ -2589,7 +2682,7 @@ program
     if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') return
     const commander = thrownCode.startsWith('commander.')
     const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
-    const message = printable(String(e.message)).replace(/^error: /, '')
+    const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
 
     // A person already read commander's own message with the usage line
     if (jsonMode() || !commander) printError({ message, status: 1, ...(usage ? { code: USAGE_CODE } : {}) })
