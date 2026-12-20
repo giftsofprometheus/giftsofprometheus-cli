@@ -95,6 +95,7 @@ async function setUp() {
     GIFTSOFPROMETHEUS_URL: base,
     XDG_CONFIG_HOME: config,
     GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+    GOP_NO_TELEMETRY: '1',
     GIFTSOFPROMETHEUS_NO_BROWSER: '1',
   }
 

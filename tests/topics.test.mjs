@@ -12,7 +12,7 @@ const folder = new URL('../skills/topics/', import.meta.url)
 const run = args =>
   spawnSync(process.execPath, [executable, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_AGENT: '0' },
+    env: { ...process.env, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_NO_TELEMETRY: '1', GOP_AGENT: '0' },
     timeout: 10000,
   })
 

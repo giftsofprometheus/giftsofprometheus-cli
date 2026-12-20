@@ -70,6 +70,7 @@ test('--dry-run sends nothing that changes data, --confirm guards deletion and p
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
         },
         timeout: 10000,
@@ -211,7 +212,13 @@ test('- refuses a terminal on stdin at once instead of waiting for input', { ski
   const result = await new Promise((resolve, reject) => {
     // `script` gives the CLI a terminal on stdin; without the check it would wait for input until the timeout
     const child = spawn('script', ['-qec', `${process.execPath} ${executable} --json suggest -`, '/dev/null'], {
-      env: { ...process.env, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_URL: 'http://127.0.0.1:9', GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1' },
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: config,
+        GIFTSOFPROMETHEUS_URL: 'http://127.0.0.1:9',
+        GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+        GOP_NO_TELEMETRY: '1',
+      },
       timeout: 5000,
     })
 

@@ -44,6 +44,10 @@ The contract for agents changes in this release: see the items marked **Contract
 
 - `feedback [--command <command>] -- <text>` (or `feedback -`): the agent tells the project where the CLI let it down (`POST /api/knowledge/feedback`). Anonymous: it sends the text, the command, the CLI version and the detected agent, never the session, the installation id or the topics of the skill, so it needs no sign-in and holds no data of the user. It is sent once and never repeated after a network failure. The text of the ready command, sent unchanged, is refused. A service without feedback answers `feedback_unavailable`: do not send it again.
 
+### Telemetry
+
+- After each command the CLI sends a short usage report (`POST /api/knowledge/telemetry`): the command path, the exit code before `--no-fail`, the duration, the names of the options given (never their values), the CLI version, the detected agent or `null`, the output mode, the platform and the Node.js major, and for `talks search`, `ask` and `skill search` the number of results. Never a query, a slug, a path or any text. A detached process sends it once with a 3-second timeout, so the command never waits for it or fails because of it. It goes with the usual headers: the version, the installation id and the session when signed in. Not sent for `--help`, `--version`, a run stopped with Ctrl-C, or a service without HTTPS outside localhost. Turned off by `GOP_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or by the global `--no-telemetry` for one run. The README lists every field.
+
 ### The manifest
 
 - `commands`: the manifest of this CLI version from the same commander tree that runs it: every command with its arguments (required, variadic, stdin, choices), options (type, repeatable, default, choices, environment variable), whether it needs sign-in (`required`, `optional`, `none`, or `path` for `request`), examples and aliases; the exit codes, the error codes that give them, the environment variables and the output mode with its reason. `--help` of every command ends with whether it needs sign-in and its examples. The README commands table and the `commands` topic of the skill are generated from it.

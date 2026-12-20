@@ -16,6 +16,7 @@ import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, r
 import { living, pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
+import { invocation, NO_TELEMETRY_FLAG, sendDetached, TELEMETRY_TIMEOUT_MS, telemetryOff, type TelemetryReport } from './telemetry.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
 
@@ -678,10 +679,17 @@ const SIGN_IN_STEPS =
 
 const interactive = () => !jsonMode() && personAtTerminal(process.env, Boolean(process.stdin.isTTY), Boolean(process.stderr.isTTY))
 
+// The exit code of the run before `--no-fail`, for the usage report
+let runExit: ExitCode = EXIT.ok
+
 /** The exit code of the run, softened by `--no-fail`; the last call wins */
 function exit(code: ExitCode) {
+  runExit = code
   process.exitCode = softened(code, program.opts<{ fail?: boolean }>().fail === false)
 }
+
+// How many results a search found, for the usage report; its query is never reported
+let searchResults: number | undefined
 
 // A result that is not an error but needs a person (3) or is still waiting (4): set by the command, applied after its output
 let resultExit: ExitCode = EXIT.ok
@@ -1569,6 +1577,7 @@ program
   .addOption(new Option('-o, --output <mode>', 'output mode').choices(OUTPUT_MODES).env('GOP_OUTPUT'))
   .option('--no-fail', 'exit 0 instead of 1, 3 or 4, for CI; the error is printed as usual')
   .option('--raw', "print the service's answer as it came, without the CLI's processing; a result the CLI builds itself prints as JSON")
+  .option(NO_TELEMETRY_FLAG, 'send no usage report of this run; GOP_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turn it off for every run')
 
 program
   .command('login')
@@ -1713,6 +1722,9 @@ program
 
         const result = await request(`/api/knowledge/passages?${params}`)
         const empty = emptyPassages.safeParse(result).success
+        const found = z.object({ items: z.array(z.unknown()) }).safeParse(result)
+
+        searchResults = found.success ? found.data.items.length : undefined
         const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
         if (stopSearching(seen)) hint(repeatHint(seen), null)
@@ -1915,6 +1927,8 @@ withFilters(
       )
 
       const page = weakPage.safeParse(result)
+
+      searchResults = page.success ? page.data.total : undefined
       const useful = page.success && page.data.total > 0 && page.data.weak !== true
       const seen = await rememberSearch('talks', [query, options.page, filterParams(options)].join(' | '), useful)
 
@@ -3190,7 +3204,11 @@ skill
 
         if (!topicQueryWords(joined).length) throw new UsageError('skill search needs a word of two or more letters', `${cmd()} skill topics`)
 
-        return { query: joined, ...searchTopics(topics, joined) }
+        const found = searchTopics(topics, joined)
+
+        searchResults = found.topics.length
+
+        return { query: joined, ...found }
       },
       view(text.skillSearchSchema, value => text.skillSearch(context, value))
     )
@@ -3377,6 +3395,56 @@ program.hook('preAction', (_, action) => {
   skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
 })
 
+/**
+ * The usage report of this run (README, «Телеметрия»): the command path, the exit code before `--no-fail`, the time, the
+ * names of the options given, the version, the agent and the output mode, the OS and the Node.js major, the number of
+ * results of a search. Never a value, a query, a slug or a path. Sent by a detached process, so the command never waits
+ * for it; nothing is sent with --no-telemetry, GOP_NO_TELEMETRY or DO_NOT_TRACK, or to a service without HTTPS outside localhost.
+ */
+async function reportRun() {
+  const args = process.argv.slice(2)
+
+  if (telemetryOff(process.env, args)) return
+  const target = new URL(`${base}/api/knowledge/telemetry`)
+
+  if (target.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) return
+  const called = invocation(program, args)
+  const shown = output()
+
+  const report: TelemetryReport = {
+    event: 'cli_command',
+    command: currentCommand ?? called.command,
+    exitCode: runExit,
+    durationMs: Math.round(performance.now()),
+    options: called.options,
+    version,
+    agent: shown.agent,
+    output: shown.mode,
+    os: process.platform,
+    node: Number(process.versions.node.split('.')[0]),
+    ...(searchResults === undefined ? {} : { results: searchResults }),
+  }
+
+  const installation = await installationId()
+
+  sendDetached({
+    url: target.href,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Knowledge-Client': 'agent',
+      'User-Agent': `giftsofprometheus/${version}`,
+      ...(installation ? { 'X-Client-Id': installation } : {}),
+    },
+    body: JSON.stringify(report),
+    credentials,
+    base,
+    timeoutMs: TELEMETRY_TIMEOUT_MS,
+  })
+}
+
+// --help and --version are not reported: they run no command
+let unreported = false
+
 // Ctrl-C ends the run at once; a wait for a person stays on the service and continues with --wait
 process.on('SIGINT', () => process.exit(EXIT.interrupted))
 
@@ -3388,7 +3456,12 @@ program
     const thrown = z.object({ code: z.string() }).safeParse(e)
     const thrownCode = thrown.success ? thrown.data.code : ''
 
-    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') return
+    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.help' || thrownCode === 'commander.version') {
+      unreported = true
+
+      return
+    }
+
     const commander = thrownCode.startsWith('commander.')
     const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
     const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
@@ -3397,3 +3470,5 @@ program
     if (jsonMode() || !commander) printError({ message, status: usage ? EXIT.usage : EXIT.error, ...(usage ? { code: USAGE_CODE } : {}) })
     exit(usage ? EXIT.usage : EXIT.error)
   })
+  .then(() => (unreported ? undefined : reportRun()))
+  .catch(() => {})

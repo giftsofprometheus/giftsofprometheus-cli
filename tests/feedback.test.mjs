@@ -55,6 +55,7 @@ test('feedback reaches the project anonymously, and a JSON error of the CLI name
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
           CLAUDECODE: '1',
           ...env,

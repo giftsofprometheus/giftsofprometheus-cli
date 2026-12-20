@@ -261,6 +261,8 @@ export function buildManifest(program: Command, version: string, output: Output,
       { name: 'GOP_AGENT', description: '0 turns the agent detection off, 1 turns it on' },
       { name: 'GIFTSOFPROMETHEUS_URL', description: 'the service address; plain HTTP only for localhost' },
       { name: 'NO_COLOR', description: 'any value turns bold and dim text off' },
+      { name: 'GOP_NO_TELEMETRY', description: '1 turns the usage report of every run off' },
+      { name: 'DO_NOT_TRACK', description: '1 turns the usage report of every run off' },
     ],
     globalOptions: options(program, []),
     commands: runnable(program).map(command => {

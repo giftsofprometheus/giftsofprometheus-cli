@@ -12,7 +12,7 @@ const root = new URL('../', import.meta.url)
 const run = (args, env = {}) =>
   spawnSync(process.execPath, [executable, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', ...env },
+    env: { ...process.env, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GOP_NO_TELEMETRY: '1', ...env },
     timeout: 10000,
   })
 
