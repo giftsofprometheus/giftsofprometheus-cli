@@ -27,11 +27,14 @@ Reading never needs the user's confirmation: search, open talks and transcripts 
 - An `ask` without `items` prints a `Next:` line on stderr: the search already matched the meaning of every wording. Do not run it again with new wordings of the same question. A name, a title or a conference may find nothing there while the talk exists: look for it with `talks search`. Otherwise tell the user the catalog has no talk on it and offer to tell the editor (topic `suggest`).
 - A weak `talks search` (page 1 with `weak: true`: no `items`, or at most 5 for a query of 3 or more words) prints a `Next:` line on stderr, and may have `alternatives`: shorter queries made of the same words, each with the number of talks it finds (`total`). If the found talks already answer the user, use them. Otherwise run the first alternative.
 - If `ask` fails with code `passages_unavailable`, use `talks search`.
+- A search that repeats one of the last 30 minutes has `repeated: true`, and the sixth fruitless search in a row has `fruitlessSearches`; both print a `Next:` line. Then stop searching: tell the user what the catalog has, or that it has no talk on it, and offer to tell the editor.
 <!-- /cli -->
 <!-- mcp -->
 - Passage search with no passages has already matched the meaning of every wording. Do not run it again with new wordings of the same question. A name, a title or a conference may find nothing there while the talk exists: look for it with talk search. Otherwise tell the user the catalog has no talk on it and offer to tell the editor (topic `suggest`).
 - When few talks match, talk search names shorter queries made of the same words with their counts. If the found talks already answer the user, use them. Otherwise run the first shorter query.
+- A search that repeats an earlier one of the conversation says so, and after several fruitless searches in a row the result says that the catalog has no talks on it. Then stop searching: tell the user what the catalog has, or that it has no talk on it, and offer to tell the editor.
 <!-- /mcp -->
+- When a search is weak, the answer lists only talks that match the request. If none or few match, say so plainly. Neighbouring talks come only when the user asks for them, in a separate list after the answer, never mixed into the main one.
 - Reformulate a talk search at most twice per question of the user and never repeat a query. Then, for a task or a question: with an account, search passages; without one, answer with what you found and offer to connect the account for search in the transcripts. Never drop the question silently. When the transcripts do not cover it either, offer to tell the editor.
 
 ## Organizers, conferences, speakers, topics

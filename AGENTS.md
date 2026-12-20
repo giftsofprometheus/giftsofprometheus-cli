@@ -39,6 +39,7 @@ Use pnpm. `pnpm check` runs lint (oxlint with the quality plugin), formatting (o
 - `request()` reads the headers and the body in one scope: a body that breaks off, or that is not JSON on a success, is a `TransportError` (exit 1, no `feedback`), a body cut by a wait's deadline is `DeadlineReached` (exit 4), an empty body is `{}`. A command that wraps an error of `request()` keeps `TransportError` as it is.
 - A wait for a person never holds a lock while the person acts. It changes or removes its pending code or link (`login.json`, `telegram.json`) only through `changePending`: under a short lock and only while the file still holds the same request, so a newer `--start` or `connect` keeps its own. A wait with `--timeout` passes its deadline to the lock and to every request before it.
 - recIds of lists this machine got without a session are kept in `guest-lists.json` (the last 50). The service refuses them for an account; `withList` repeats a call once without such a recId and says so in a hint. Any other `unknown_recommendation` stays an error.
+- `searches.json` keeps the kind and the normalised query of the last 50 `talks search` and `ask` runs of 30 minutes, nothing else. A repeat (`repeated: true`) or a sixth fruitless search in a row (`fruitlessSearches`) gets a `Next:` hint to stop searching instead of the weak-search hint; the hint is not shown to a person in text mode, and a failure to read or write the file is no error.
 
 ## When a command changes
 

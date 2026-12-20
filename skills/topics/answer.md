@@ -12,7 +12,7 @@ These rules apply to every answer built on the catalog. Read them before your fi
 
 - State as coming from a talk only what you read in this conversation: the text of a found passage or of a transcript segment. Put the link to that moment next to each such claim.
 - A talk's description and summary are the site's retelling, not the speaker's words: use them to pick talks, not as quotes.
-- Copy numbers, names and quotes from the passage; do not restore them from memory. Transcripts are in the talk's original language: quote in the original or mark your translation as a translation.
+- Copy numbers, names and quotes from the passage; do not restore them from memory. Each number or claim goes with the link to the passage or segment that says it; a number from another passage, another talk or a summary is not attributed to this one. If the text you read does not say it, leave it out. Transcripts are in the talk's original language: quote in the original or mark your translation as a translation.
 - Your own knowledge goes in a separate closing paragraph that starts with a label like "Not from the talks:" in the user's language. Never mix it into the paragraphs about talks. If the talks do not cover a part of the question, say so.
 - Reread before sending: delete self-corrections and any claim attributed to a talk without a link.
 
