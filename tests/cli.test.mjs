@@ -164,7 +164,7 @@ test('ask and catalog search send the saved session and validate options before 
     const result = await cli(['ask', 'a', '--q', 'b', '--q', 'c', '--limit', '5', '--per-talk', '1'])
     assert.equal(result.code, 0)
     // The hint of an empty search is also in the JSON, for an agent that drops stderr
-    assert.deepEqual(Object.keys(result.data), ['recId', 'items', 'next'])
+    assert.deepEqual(Object.keys(result.data), ['next', 'recId', 'items'])
     assert.deepEqual(result.data.items, [])
     assert.match(result.data.next[0], /^no transcript passage matches/)
     assert.deepEqual(requests.at(-1), {

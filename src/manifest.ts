@@ -43,7 +43,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
       signIn: 'required',
       examples: ["ask 'how to evaluate agents' --q 'agent evaluation' --q '智能体评估'", "ask 'prompt caching' --limit 5 --per-talk 1"],
       readme:
-        'Фрагменты транскриптов с цитатами и ссылками на секунду; `--q` повторяется до двух раз. Если ничего не нашлось, строка `Next:` подсказывает агенту не повторять поиск другими словами',
+        'Фрагменты транскриптов с цитатами и ссылками на секунду; `--q` повторяется до двух раз. Если ничего не нашлось, подсказка `Next:` говорит агенту не повторять поиск другими словами',
     },
     'talks list': {
       signIn: 'none',

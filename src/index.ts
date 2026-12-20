@@ -67,10 +67,11 @@ const SEARCHES_TTL_MS = 30 * 60_000
 // Fruitless searches in a row after which the hint says to stop
 const FRUITLESS_RUN = 6
 
-// Searches within this window are one burst, useful or not: agents ran five or more in parallel for one question
-const BURST_MS = 2 * 60_000
+// Searches within this window are one burst, useful or not: agents ran five or more in parallel for one question. Short, so
+// that searches one after another, each read before the next, do not count
+const BURST_MS = 45_000
 
-// Searches in a burst, this one included, after which the hint says to answer from what was found
+// Searches in a burst, this one included, after which the result says how many ran
 const BURST_RUN = 5
 
 const searchesSchema = z.object({
@@ -609,24 +610,25 @@ function out<Args extends unknown[]>(value: unknown, render: Render<Args> | unde
 }
 
 /**
- * The hints of a JSON result also in it, as `next`: an agent that drops stderr (`2>/dev/null`) still reads them. They
- * stay on stderr too, where older skills look for them.
+ * The hints of a JSON result also in it, as `next`, first: an agent that drops stderr (`2>/dev/null`) still reads them,
+ * and a client that cuts a long output keeps them. They stay on stderr too, where older skills look for them.
  */
 function withNext(value: unknown, lines: ReadonlyArray<{ json: string }>) {
   const record = listShape.safeParse(value)
 
   if (!record.success || Array.isArray(value) || !lines.length) return value
 
-  return { ...record.data, next: lines.map(line => line.json.replace(/^Next: /, '')) }
+  return { next: lines.map(line => line.json.replace(/^Next: /, '')), ...record.data }
 }
 
-const speakerShape = z.object({ organization: z.string().nullish() }).loose()
+// A speaker of a talk: the service sends `organization` null when the data has no company
+const speakerShape = z.object({ organization: z.string().nullable() }).loose()
 
 /**
  * A result as an agent reads it in JSON (`--raw` keeps the answer of the service): the page `url` is the one link of a
- * talk, without the video address and the API path of its content (`talks get` names the video `videoUrl`); a speaker
- * without a company says so; passages and transcript paragraphs come without the site's summary of the talk next to them,
- * whose numbers are not the speakers' words; paragraphs replace the segments they are made of.
+ * talk, without the video address and the API path of its content (`talks get` names the video `videoUrl`); a speaker of a
+ * talk without a company says so (the speakers that a search names as matches are not talks' speakers and have no such
+ * field); passages come without the site's summary of the talk next to them, whose numbers are not the speakers' words.
  */
 function agentView(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(agentView)
@@ -640,13 +642,13 @@ function agentView(value: unknown): unknown {
     view.delete('contentUrl')
   }
 
-  if (Array.isArray(view.get('paragraphs'))) view.delete('transcript')
   const talk = listShape.safeParse(view.get('talk'))
 
   if (Array.isArray(view.get('passages')) && talk.success) view.set('talk', { ...talk.data, description: undefined })
   const speakers = view.get('speakers')
 
-  if (Array.isArray(speakers))
+  // Only the speakers of a talk or a transcript, which have a title
+  if (Array.isArray(speakers) && z.string().safeParse(view.get('title')).success)
     view.set(
       'speakers',
       speakers.map(speaker => {
@@ -771,7 +773,7 @@ function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, re
         ...(code ? { code } : {}),
         ...(nextStep ? { nextStep } : {}),
         ...(e instanceof ApiError && e.findings ? { findings: e.findings } : {}),
-        reportable: exitCode === EXIT.error && !(e instanceof TransportError || e instanceof DeadlineReached),
+        reportable: exitCode === EXIT.error && !(e instanceof TransportError || e instanceof DeadlineReached || signInEnded(e)),
       })
       exit(exitCode)
     }
@@ -1236,12 +1238,25 @@ function startLoginForPerson() {
     const saved = await livingLogin()
 
     if (saved) {
-      const once = await pollLogin(saved, Date.now() + 10_000).catch(async e => {
-        if (e instanceof LoginExpired) return null
+      const once = await pollLogin(saved, Date.now() + 10_000)
+        .catch(async e => {
+          if (e instanceof LoginExpired) return null
 
-        if (e instanceof ApiError && e.code === 'login_denied') await unlink(pendingLogin).catch(() => {})
-        throw e
-      })
+          if (signInEnded(e)) await unlink(pendingLogin).catch(() => {})
+          throw e
+        })
+        .catch(e => {
+          // The user declined the code this run would show again: the same outcome as `login --wait` gives, on stdout
+          if (!(signInEnded(e) && e.code === 'login_denied')) throw e
+
+          return 'denied' as const
+        })
+
+      if (once === 'denied') {
+        resultExit = EXIT.error
+
+        return signInOutcome('login_denied')
+      }
 
       if (once && 'done' in once) return finishLogin(once.done)
 
@@ -1252,6 +1267,13 @@ function startLoginForPerson() {
       }
 
       await unlink(pendingLogin).catch(() => {})
+      const device = await startLogin()
+
+      await saveJson(pendingLogin, device)
+      awaitPerson()
+
+      // The code shown before expired unconfirmed: the new one says so
+      return { ...loginPrompt(device), previous: 'expired', message: 'The previous sign-in code expired before it was confirmed; this is a new one.' }
     }
 
     const device = await startLogin()
@@ -1299,7 +1321,7 @@ async function login(options: { start?: boolean; wait?: boolean; timeout?: strin
 
     // Declined or expired is an outcome of the wait, not a failure of the CLI: it comes on stdout like the others, with exit 1
     return waitLogin(device, deadline).catch(e => {
-      if (!(e instanceof ApiError && (e.code === 'login_denied' || e.code === 'login_expired'))) throw e
+      if (!signInEnded(e)) throw e
       resultExit = EXIT.error
 
       return signInOutcome(e.code)
@@ -1412,7 +1434,14 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
   }
 }
 
-/** What `login --wait` prints when the user declined the sign-in or its code expired: `message` is said to the user */
+/** The user declined the sign-in, or its code expired unconfirmed: the sign-in has ended, the CLI did not fail */
+const signInEnded = (e: unknown): e is ApiError & { code: 'login_denied' | 'login_expired' } =>
+  e instanceof ApiError && (e.code === 'login_denied' || e.code === 'login_expired')
+
+/**
+ * What `login --wait` (and `login --start` after a declined code) prints when the sign-in has ended: `message` is the fact
+ * for the user, in the words of neither the agent nor the user
+ */
 function signInOutcome(code: 'login_denied' | 'login_expired') {
   const denied = code === 'login_denied'
 
@@ -1420,9 +1449,7 @@ function signInOutcome(code: 'login_denied' | 'login_expired') {
     signedIn: false,
     status: denied ? 'denied' : 'expired',
     code,
-    message: denied
-      ? 'You declined the sign-in in the browser, so I continue without your account.'
-      : 'The sign-in code expired before you confirmed it, so I continue without your account.',
+    message: denied ? 'The sign-in was declined in the browser.' : 'The sign-in code expired before it was confirmed.',
     nextStep: `Say message to the user in their language and continue without the account. Start a new sign-in with ${cmd()} login --start only if they ask.`,
   }
 }
@@ -1432,7 +1459,7 @@ const signInOutcomeSchema = z.object({ signedIn: z.literal(false), message: z.st
 /** The device code expired on the service: the wait ends without a session */
 class LoginExpired extends Error {}
 
-const videoShape = z.object({ url: z.string().nullish() }).loose()
+const videoShape = z.object({ url: z.string().nullish(), availability: z.string().optional() }).loose()
 
 async function resolveTalk(value: string) {
   return checked(
@@ -1485,12 +1512,20 @@ function positiveArg(value: string) {
 }
 
 /** The content query: `part=outline` asks the service for the chapters without the transcript, which it does not count as a read */
-function contentQuery(recId: string | undefined, outline: boolean | undefined) {
+function contentQuery(recId: string | undefined, outline: boolean | undefined, paragraphs?: { from: number; to: number }) {
   const params = new URLSearchParams()
 
   if (recId !== undefined) params.set('recId', input(recIdOption, recId, '--rec-id is the recId UUID of a list'))
 
   if (outline) params.set('part', 'outline')
+  else if (paragraphs) {
+    params.set('paragraphs', '1')
+
+    if (paragraphs.from > 0) params.set('fromMs', String(paragraphs.from))
+
+    if (paragraphs.to !== Infinity) params.set('toMs', String(paragraphs.to))
+  }
+
   const query = params.toString()
 
   return query ? `?${query}` : ''
@@ -1646,7 +1681,7 @@ program
 
 program
   .command('ask')
-  .description('Find relevant passages in talk transcripts; without any, a Next: line on stderr says not to repeat the search with new wordings')
+  .description('Find relevant passages in talk transcripts; without any, a Next: hint says not to repeat the search with new wordings')
   .argument('<query>', 'question or search formulation')
   .option('--q <query>', 'another formulation; the query and --q together are at most three, so at most two --q', collect, [])
   .option('--limit <n>', 'maximum number of talks (1-20)')
@@ -1670,7 +1705,11 @@ program
         const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
         if (stopSearching(seen)) hint(repeatHint(seen), null)
-        else if (empty) hint(emptyAskHint())
+        else {
+          if (burst(seen)) hint(burstHint(seen), null)
+
+          if (empty) hint(emptyAskHint())
+        }
 
         return withSearchFacts(result, seen)
       },
@@ -1717,18 +1756,19 @@ async function rememberSearch(kind: 'talks' | 'ask', query: string, useful: bool
     }
   }
 
-  return withLock(`${searchesFile}.lock`, record).catch(() => ({ repeated: false, minutesAgo: 0, fruitless: 0, recent: 0 }))
+  // A busy lock waits briefly (a lock left by a run that died stays until it is stale): the results go out without the record
+  return withLock(`${searchesFile}.lock`, record, Date.now() + PENDING_LOCK_MS).catch(() => ({ repeated: false, minutesAgo: 0, fruitless: 0, recent: 0 }))
 }
 
 const burst = (seen: SearchSeen) => seen.recent >= BURST_RUN
 
-const stopSearching = (seen: SearchSeen) => seen.repeated || seen.fruitless >= FRUITLESS_RUN || burst(seen)
+const stopSearching = (seen: SearchSeen) => seen.repeated || seen.fruitless >= FRUITLESS_RUN
 
-/** The JSON of a search says that it repeats a recent one or ends a run of fruitless ones; --raw keeps the body as it came */
+/** The JSON of a search says that it repeats a recent one, ends a run of fruitless ones or is part of a burst; --raw keeps the body as it came */
 function withSearchFacts(result: unknown, seen: SearchSeen) {
   const shape = listShape.safeParse(result)
 
-  if (!shape.success || !stopSearching(seen)) return result
+  if (!shape.success || !(stopSearching(seen) || burst(seen))) return result
 
   return keepRaw(result, {
     ...shape.data,
@@ -1738,11 +1778,11 @@ function withSearchFacts(result: unknown, seen: SearchSeen) {
   })
 }
 
-/** The hint after a repeated search, a run of fruitless ones or a burst, instead of the hints that suggest searching again */
-function repeatHint(seen: SearchSeen) {
-  if (!seen.repeated && seen.fruitless < FRUITLESS_RUN)
-    return `Next: this is search ${seen.recent} in the last ${BURST_MS / 60_000} minutes. Stop searching and answer from the results already found; if none fits, tell the user the catalog has no talk on it and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>').`
+/** A fact after the fifth search within a short window, next to the other hints: the history is of this installation */
+const burstHint = (seen: SearchSeen) => `Next: this is search ${seen.recent} on this installation in the last ${BURST_MS / 1000} seconds.`
 
+/** The hint after a repeated search or a run of fruitless ones, instead of the hints that suggest searching again */
+function repeatHint(seen: SearchSeen) {
   const what = seen.repeated
     ? `this exact search already ran ${seen.minutesAgo ? `${seen.minutesAgo} min ago` : 'a moment ago'} and returns the same results`
     : `the last ${seen.fruitless} searches found nothing useful`
@@ -1772,15 +1812,11 @@ function seconds(value: string) {
   return value.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 }
 
-// `paragraphs`: the service joins the segments into paragraphs with a ready link to each start; an older one sends none
-const contentShape = z
-  .object({ transcript: z.array(z.object({ startMs: z.number() }).loose()), paragraphs: z.array(z.object({ startMs: z.number() }).loose()).optional() })
-  .loose()
+const contentShape = z.object({ transcript: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
 
-/** Paragraphs that overlap `[from, to)` milliseconds: one that starts before `from` and runs into it holds its first words */
-function overlapping<T extends { startMs: number }>(paragraphs: T[], from: number, to: number): T[] {
-  return paragraphs.filter((paragraph, index) => paragraph.startMs < to && (paragraphs[index + 1]?.startMs ?? Infinity) > from)
-}
+// JSON asks the service for paragraphs with a ready link to each start, made of the segments in the range; an older
+// service ignores the request and sends the segments, which are then cut here
+const paragraphsShape = z.object({ paragraphs: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
 
 /** An outline as the service answers `part=outline` (GOP-67): the chapters and the number of segments, no transcript */
 const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
@@ -1864,11 +1900,20 @@ withFilters(
       const useful = page.success && page.data.total > 0 && page.data.weak !== true
       const seen = await rememberSearch('talks', [query, options.page, filterParams(options)].join(' | '), useful)
 
+      const signedIn = Boolean(await stored())
+
       if (stopSearching(seen)) hint(repeatHint(seen), null)
-      else if (page.success) {
-        const advice = weakSearchHint(query, options, page.data, Boolean(await stored()))
+      else {
+        if (burst(seen)) hint(burstHint(seen), null)
+        const advice = page.success ? weakSearchHint(query, options, page.data, signedIn) : null
 
         if (advice) hint(advice, null)
+        // A guest reads the found talks only by their summaries; said once, on the first page
+        else if (useful && !signedIn && options.page === '1')
+          hint(
+            `Next: a talk's \`description\` is the site's summary of it, not the speakers' words; its transcript (${cmd()} talks content <slug>) needs the user to sign in.`,
+            null
+          )
       }
 
       return withSearchFacts(withNextPage(result), seen)
@@ -1968,7 +2013,7 @@ talks
         const video = videoShape.safeParse(talk.publication)
 
         // The page is the link of the talk; the video goes apart, for a user who asks for it
-        return keepRaw(talk, video.success && video.data.url ? { ...talk, videoUrl: video.data.url } : talk)
+        return keepRaw(talk, video.success && video.data.url && video.data.availability !== 'unavailable' ? { ...talk, videoUrl: video.data.url } : talk)
       },
       view(text.talkSchema, value => text.talkDetails(context, value))
     )
@@ -1979,9 +2024,9 @@ talks
   .description('Read the transcript with chapters and timestamps')
   .argument('<slug-or-id>')
   .option('--rec-id <recId>', 'recId of the list the talk came from (feed, search or similar)', recIdArg)
-  .option('--from <time>', 'keep transcript segments that start at or after this time: seconds, m:ss or h:mm:ss')
-  .option('--to <time>', 'keep transcript segments that start before this time')
-  .option('--outline', 'speakers, chapters and publication without the transcript; not counted as reading the talk')
+  .option('--from <time>', 'keep the transcript text that starts at or after this time: seconds, m:ss or h:mm:ss')
+  .option('--to <time>', 'keep the transcript text that starts before this time')
+  .option('--outline', 'speakers, chapters and the talk page without the transcript; not counted as reading the talk')
   .action(
     run(
       async (id: string, options: { recId?: string; from?: string; to?: string; outline?: boolean }) => {
@@ -1992,12 +2037,16 @@ talks
         const talk = await resolveTalk(id)
 
         const raw = await withList(options.recId, list =>
-          request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options.outline)}`, 'POST')
+          request(
+            `/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options.outline, jsonMode() ? { from, to } : undefined)}`,
+            'POST'
+          )
         )
 
         const whole = !options.outline && options.from === undefined && options.to === undefined
-        // A service before GOP-67 ignores `part` and sends the transcript; then the outline is cut here as before
-        const served = options.outline ? outlineShape.safeParse(raw) : null
+        // A service before GOP-67 ignores `part` and sends the transcript; then the outline is cut here as before. Paragraphs
+        // come already of the range
+        const served = options.outline ? outlineShape.safeParse(raw) : jsonMode() ? paragraphsShape.safeParse(raw) : null
         const parsed = whole || served?.success ? null : contentShape.safeParse(raw)
 
         if (parsed && !parsed.success) {
@@ -2016,11 +2065,7 @@ talks
               ? raw
               : options.outline
                 ? { ...content, transcript: undefined, transcriptSegments: content.transcript.length }
-                : {
-                    ...content,
-                    transcript: content.transcript.filter(segment => segment.startMs >= from && segment.startMs < to),
-                    ...(content.paragraphs ? { paragraphs: overlapping(content.paragraphs, from, to) } : {}),
-                  }
+                : { ...content, transcript: content.transcript.filter(segment => segment.startMs >= from && segment.startMs < to) }
         )
 
         // After the transcript: talks like this one, or saving it if the user found it useful

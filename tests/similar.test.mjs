@@ -70,7 +70,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
     const content = await cli(['talks', 'content', 'next', '--rec-id', recId])
     assert.equal(content.code, 0)
     assert.deepEqual(requests.at(-1), {
-      path: `/api/knowledge/talks/next/content?recId=${recId}`,
+      path: `/api/knowledge/talks/next/content?recId=${recId}&paragraphs=1`,
       method: 'POST',
       authorization: 'Bearer secret',
       body: undefined,
@@ -80,7 +80,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
 
     const plain = await cli(['talks', 'content', 'next'])
     assert.equal(plain.code, 0)
-    assert.equal(requests.at(-1).path, '/api/knowledge/talks/next/content')
+    assert.equal(requests.at(-1).path, '/api/knowledge/talks/next/content?paragraphs=1')
 
     const bookmark = await cli(['favorites', 'add', 'next', '--rec-id', recId])
     assert.equal(bookmark.code, 0)

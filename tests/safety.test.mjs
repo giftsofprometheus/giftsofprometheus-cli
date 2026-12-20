@@ -45,7 +45,7 @@ test('--dry-run sends nothing that changes data, --confirm guards deletion and p
         response.end(JSON.stringify({ interests: [{ topic: 'rag', level: 'interested' }], queryText: 'old' }))
       else if (request.url.startsWith('/api/knowledge/talks?')) response.end(LIST)
       else if (request.url === '/api/knowledge/talks/one') response.end(JSON.stringify({ id: 1, slug: 'one' }))
-      else if (request.url === '/api/knowledge/talks/one/content') response.end(CONTENT)
+      else if (request.url?.startsWith('/api/knowledge/talks/one/content')) response.end(CONTENT)
       else if (request.url === '/api/knowledge/requests') response.end(JSON.stringify({ id: 7 }))
       else if (request.url === '/api/knowledge/telegram') response.end(TELEGRAM)
       else if (request.url === '/api/knowledge/onboarding/deck') response.end(DECK)
