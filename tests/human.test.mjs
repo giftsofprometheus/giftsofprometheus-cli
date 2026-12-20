@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { cp, mkdir, mkdtemp, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -120,7 +120,8 @@ async function harness(program = executable) {
   const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-human-'))
 
   const server = createServer((request, response) => {
-    const body = routes[`${request.method} ${request.url}`]
+    // These routes are of a service before paragraphs, which ignores the request for them
+    const body = routes[`${request.method} ${request.url?.replace(/[?&]paragraphs=1$/, '')}`]
     response.statusCode = body ? 200 : 404
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify(body ?? { error: 'not found' }))
@@ -129,15 +130,23 @@ async function harness(program = executable) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
 
-  const cli = args =>
-    new Promise((resolve, reject) => {
+  // The same search runs in JSON and in text on purpose: without the history of recent searches, so it is no repeat
+  const cli = async (args, { keepSearches = false } = {}) => {
+    if (!keepSearches) await rm(join(config, 'giftsofprometheus', 'searches.json'), { force: true })
+
+    return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [program, ...args], {
         env: {
           ...process.env,
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
+          // A person runs these, also when the tests run under an agent
+          GOP_AGENT: '0',
         },
         timeout: 10000,
       })
@@ -149,6 +158,7 @@ async function harness(program = executable) {
       child.on('error', reject)
       child.on('close', code => resolve({ code, stdout, stderr }))
     })
+  }
 
   return { cli, close: () => new Promise(resolve => server.close(resolve)) }
 }
@@ -158,7 +168,10 @@ test('without --json commands print text for a person; with --json the same comm
 
   try {
     // The agent contract is unchanged: doctor names the plain command, talks content keeps its hint
-    assert.equal(JSON.parse((await h.cli(['--json', 'doctor'])).stdout).nextStep, 'Run giftsofprometheus login')
+    assert.equal(
+      JSON.parse((await h.cli(['--json', 'doctor'])).stdout).nextStep,
+      'Sign in when the user agrees: run giftsofprometheus login --start and follow its nextStep'
+    )
 
     // A weak search of a guest: stdout stays the service's JSON with `alternatives`, stderr names the shorter query to run and
     // says that transcript search needs a sign-in the user agrees to
@@ -174,15 +187,16 @@ test('without --json commands print text for a person; with --json the same comm
     // A few talks are read first; the service, not a split of the query, decides that a result is weak
     assert.match(
       (await h.cli(['--json', 'talks', 'search', 'prompt cache warmup'])).stderr,
-      /^Next: few talks have every word; if they do not answer, drop a word that is not a topic, a technology or a name/
+      /^Next: few talks have every word: answer only with those that match the request and say plainly that there are few, without neighbouring talks; if none match, drop a word that is not a topic, a technology or a name/
     )
-    assert.equal((await h.cli(['--json', 'talks', 'search', 'llms llm routing'])).stderr, '')
-    // One word that nothing has: a typo or another term; a strong result has no hint
+    // A strong result has no hint to search on; a guest learns what the found talks are without the account
+    assert.match((await h.cli(['--json', 'talks', 'search', 'llms llm routing'])).stderr, /^Next: a talk's `description` is the site's summary of it/)
+    // One word that nothing has: a typo or another term
     assert.match((await h.cli(['--json', 'talks', 'search', 'lenyy'])).stderr, /^Next: no talk has this word, and typos are not corrected/)
     // A name that matched is listed by its filter, not called a typo
     assert.match((await h.cli(['--json', 'talks', 'search', 'lenny'])).stderr, /^Next: no talk has every word, but the names above match/)
     assert.equal((await h.cli(['--json', 'talks', 'search', '--page', '2', 'lenyy podcast'])).stderr, '')
-    assert.equal((await h.cli(['--json', 'talks', 'search', '--', '-foo'])).stderr, '')
+    assert.match((await h.cli(['--json', 'talks', 'search', '--', '-foo'])).stderr, /^Next: a talk's `description` is the site's summary/)
 
     const login = await h.cli(['login'])
     assert.equal(login.code, 0, login.stderr)
@@ -260,7 +274,7 @@ test('without --json commands print text for a person; with --json the same comm
     )
     // The suggested command parses: it reaches the service (404 of the stub), not a usage error
     const suggested = await h.cli(['--json', 'ask', '--q', 'по-русски', '--', 'the core in English'])
-    assert.equal(JSON.parse(suggested.stdout).error.status, 404, suggested.stderr)
+    assert.equal(JSON.parse(suggested.stderr).error.status, 404, suggested.stderr)
 
     const organizer = await h.cli(['talks', 'list', '--organizer', 'lennys-podcast', '--page', '2'])
     assert.match(organizer.stdout, /next: giftsofprometheus talks list --organizer 'lennys-podcast' --page 3\n$/)
@@ -321,7 +335,7 @@ test('hints name the launcher that ran the CLI for a person; --json keeps the pl
     )
     assert.equal(
       (await bunx.cli(['--json', 'talks', 'get', 'agents-building-agents'])).stderr,
-      'Next: the full transcript — giftsofprometheus talks content agents-building-agents (asks you to sign in in the browser first)\n'
+      "Next: the full transcript — giftsofprometheus talks content agents-building-agents (asks the user to sign in in the browser first). Until then `description` is all there is: the site's summary of the talk, not the speakers' words.\n"
     )
   } finally {
     await bunx.close()
@@ -330,7 +344,10 @@ test('hints name the launcher that ran the CLI for a person; --json keeps the pl
   const npx = await launched('_npx', '0123abcd')
 
   try {
-    assert.equal(JSON.parse((await npx.cli(['--json', 'doctor'])).stdout).nextStep, 'Run giftsofprometheus login')
+    assert.equal(
+      JSON.parse((await npx.cli(['--json', 'doctor'])).stdout).nextStep,
+      'Sign in when the user agrees: run giftsofprometheus login --start and follow its nextStep'
+    )
     assert.match((await npx.cli(['doctor'])).stdout, /Next: run npx @giftsofprometheus\/cli login\n$/)
   } finally {
     await npx.close()

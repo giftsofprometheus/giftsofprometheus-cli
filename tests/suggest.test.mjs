@@ -39,7 +39,10 @@ test('suggest sends the request to the editor once, and checks the text and the 
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
           NO_COLOR: '1',
         },
         timeout: 20000,
@@ -80,8 +83,8 @@ test('suggest sends the request to the editor once, and checks the text and the 
       [['suggest', '--link', `https://example.com/${'a'.repeat(500)}`, '--', 'Доклады про RAG'], /longer than 500/],
     ]) {
       const refused = await cli(args)
-      assert.equal(refused.code, 1, args.join(' '))
-      assert.match(JSON.parse(refused.output).error.message, message)
+      assert.equal(refused.code, 2, args.join(' '))
+      assert.match(JSON.parse(refused.stderr).error.message, message)
     }
 
     assert.equal(requests.length, before)
@@ -95,7 +98,7 @@ test('suggest sends the request to the editor once, and checks the text and the 
     const failed = await cli(['suggest', '--', 'Доклады про MCP'])
     assert.equal(failed.code, 1)
     assert.equal(requests.length, before + 2)
-    const error = JSON.parse(failed.output).error
+    const error = JSON.parse(failed.stderr).error
     assert.match(error.message, /may have been stored already/)
     assert.doesNotMatch(error.message, /Try again/)
     assert.match(error.nextStep, /Do not send it again/)

@@ -54,16 +54,22 @@ test('share commands call the account API with the answer, the access mode and t
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
           CLAUDECODE: '1',
         },
         timeout: 5000,
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -107,16 +113,22 @@ test('share commands call the account API with the answer, the access mode and t
       body: { visibility: 'public', confirmPublic: true },
     })
 
-    await cli(['share', 'delete', page.id])
+    const count0 = requests.length
+    const unconfirmed = await cli(['share', 'delete', page.id])
+    assert.equal(unconfirmed.code, 3, 'a person agrees first')
+    assert.deepEqual([unconfirmed.data.error.code, unconfirmed.data.error.status], ['confirmation_required', 3], 'status is the exit code')
+    assert.equal(requests.length, count0, 'nothing is deleted without --confirm')
+
+    await cli(['share', 'delete', page.id, '--confirm'])
     assert.deepEqual(requests.at(-1), { path: `/api/account/shared-answers/${page.id}`, method: 'DELETE', body: undefined })
 
     const count = requests.length
     const badId = await cli(['share', 'delete', '../talks'])
-    assert.equal(badId.code, 1)
+    assert.equal(badId.code, 2)
     assert.equal(requests.length, count, 'a malformed id never reaches the service')
 
     const badMode = await cli(['share', 'visibility', page.id, 'everyone'])
-    assert.equal(badMode.code, 1)
+    assert.equal(badMode.code, 2)
 
     await writeFile(file, 'GATEWAY')
     const before = requests.length

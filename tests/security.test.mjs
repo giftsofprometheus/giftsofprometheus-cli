@@ -35,7 +35,10 @@ async function harness(handler) {
           XDG_CONFIG_HOME: config,
           PATH: '',
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
           ...env,
         },
         timeout: 15000,
@@ -71,7 +74,7 @@ test('profile update takes flags, not files, and keeps fields that were not pass
   try {
     const secret = join(h.config, 'secret.json')
     await writeFile(secret, JSON.stringify({ interests: [], queryText: 'SECRET' }))
-    assert.equal((await h.cli(['profile', 'update', '--file', secret])).code, 1)
+    assert.equal((await h.cli(['profile', 'update', '--file', secret])).code, 2)
     assert.equal(h.requests.length, 0, 'a file argument is rejected before any request')
 
     const result = await h.cli(['profile', 'update', '--interest', 'agents=high', '--interest', 'evals=not_interested', '--remove-interest', 'rag'])
@@ -85,8 +88,8 @@ test('profile update takes flags, not files, and keeps fields that were not pass
     })
 
     const before = h.requests.length
-    assert.equal((await h.cli(['profile', 'update', '--interest', 'agents=urgent'])).code, 1)
-    assert.equal((await h.cli(['profile', 'update', '--interest', 'agents'])).code, 1)
+    assert.equal((await h.cli(['profile', 'update', '--interest', 'agents=urgent'])).code, 2)
+    assert.equal((await h.cli(['profile', 'update', '--interest', 'agents'])).code, 2)
     assert.equal(
       h.requests.slice(before).some(r => r.method === 'PUT'),
       false
@@ -108,7 +111,7 @@ test('logout keeps a session that belongs to another service', async () => {
     await writeFile(file, JSON.stringify({ base: 'https://giftsofprometheus.com', token: 'original' }))
     const result = await h.cli(['logout'])
     assert.equal(result.code, 1)
-    assert.match(JSON.parse(result.stdout).error.message, /giftsofprometheus\.com/)
+    assert.match(JSON.parse(result.stderr).error.message, /giftsofprometheus\.com/)
     assert.equal(h.requests.length, 0)
     assert.equal(JSON.parse(await readFile(file, 'utf8')).token, 'original')
 
@@ -124,7 +127,7 @@ test('logout keeps a session that belongs to another service', async () => {
       await writeFile(file, damaged)
       const result = await h.cli(['logout'])
       assert.equal(result.code, 1, damaged)
-      assert.match(JSON.parse(result.stdout).error.message, /\/account/)
+      assert.match(JSON.parse(result.stderr).error.message, /\/account/)
       assert.equal(await readFile(file, 'utf8'), damaged)
     }
 
@@ -160,7 +163,9 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
   })
 
   try {
-    assert.equal((await h.cli(['login'])).code, 1)
+    // A person in a terminal: the plain login waits in this run (an agent or JSON gets the link and code at once)
+    const person = { json: false, env: { GOP_AGENT: '0' } }
+    assert.equal((await h.cli(['login'], person)).code, 1)
     assert.equal(
       h.requests.some(r => r.path === '/api/auth/device/token'),
       false
@@ -172,7 +177,7 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     await mkdir(directory, { recursive: true })
     await chmod(directory, 0o755)
     await writeFile(join(directory, 'credentials.json'), '{}', { mode: 0o644 })
-    const result = await h.cli(['login'])
+    const result = await h.cli(['login'], person)
     assert.equal(result.code, 0, result.stdout)
     assert.doesNotMatch(result.stdout + result.stderr, /tok/)
     assert.equal((await stat(join(directory, 'credentials.json'))).mode & 0o777, 0o600)
@@ -184,7 +189,7 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     const home = await mkdtemp(join(tmpdir(), 'giftsofprometheus-home-'))
 
     try {
-      assert.equal((await h.cli(['login'], { cwd: checkout, env: { XDG_CONFIG_HOME: '.config', HOME: home } })).code, 0)
+      assert.equal((await h.cli(['login'], { ...person, cwd: checkout, env: { ...person.env, XDG_CONFIG_HOME: '.config', HOME: home } })).code, 0)
       assert.deepEqual(await readdir(checkout), [], 'nothing is written under the working directory')
       await stat(join(home, '.config', 'giftsofprometheus', 'credentials.json'))
     } finally {
@@ -229,8 +234,8 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
 
   try {
     assert.equal(JSON.parse((await h.cli(['onboarding', 'topics'])).stdout).topics[0].slug, 'agents')
-    assert.equal((await h.cli(['onboarding', 'react', '1=like'])).code, 1, 'no draft yet')
-    assert.equal((await h.cli(['onboarding', 'deck', '--interest', 'agents=high'])).code, 1)
+    assert.equal((await h.cli(['onboarding', 'react', '1=like'])).code, 2, 'no draft yet')
+    assert.equal((await h.cli(['onboarding', 'deck', '--interest', 'agents=high'])).code, 2)
 
     const deck = await h.cli(['onboarding', 'deck', '--interest', 'agents=interested', '--interest', 'rag=not_interested', '--query-text', ' build agents '])
     assert.equal(deck.code, 0, deck.stdout)
@@ -243,7 +248,17 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
         [3, 'c'],
       ]
     )
-    assert.deepEqual(started.deck[0], { n: 1, slug: 'a', title: 'A', summary: 'Short.', speakers: ['Ann'], topics: ['Agents'], event: 'Conf' })
+    // A service without page links: the card gets the page of its slug
+    assert.deepEqual(started.deck[0], {
+      n: 1,
+      slug: 'a',
+      title: 'A',
+      summary: 'Short.',
+      speakers: ['Ann'],
+      topics: ['Agents'],
+      event: 'Conf',
+      url: `${h.base}/talks/a`,
+    })
     assert.deepEqual(h.requests.at(-1).body, {
       interests: [
         { topic: 'agents', level: 'interested' },
@@ -255,7 +270,7 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
 
     const sent = h.requests.length
 
-    for (const bad of [['4=like'], ['1=love'], ['x=like'], ['1=like=1']]) assert.equal((await h.cli(['onboarding', 'react', ...bad])).code, 1, bad.join())
+    for (const bad of [['4=like'], ['1=love'], ['x=like'], ['1=like=1']]) assert.equal((await h.cli(['onboarding', 'react', ...bad])).code, 2, bad.join())
     assert.equal(h.requests.length, sent, 'invalid answers are rejected before any request')
 
     const react = JSON.parse((await h.cli(['onboarding', 'react', '1=like', '3=dislike', '2=like'])).stdout)
@@ -270,10 +285,10 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
     ])
 
     const anonymous = await h.cli(['onboarding', 'finish'])
-    assert.equal(anonymous.code, 1)
-    assert.equal(JSON.parse(anonymous.stdout).error.status, 401)
+    assert.equal(anonymous.code, 3, 'a person signs in next')
+    assert.equal(JSON.parse(anonymous.stderr).error.status, 401)
     assert.match(
-      JSON.parse(anonymous.stdout).error.nextStep,
+      JSON.parse(anonymous.stderr).error.nextStep,
       /login --start.*login --wait.*repeat this command/,
       'an agent learns from the error how to sign the user in'
     )
@@ -308,9 +323,9 @@ test('login --start returns the link at once and --wait finishes it without prin
   const directory = join(h.config, 'giftsofprometheus')
 
   try {
-    assert.equal((await h.cli(['login', '--wait'])).code, 1, 'nothing to wait for')
+    assert.equal((await h.cli(['login', '--wait'])).code, 2, 'nothing to wait for')
     const started = await h.cli(['login', '--start'])
-    assert.equal(started.code, 0, started.stdout)
+    assert.equal(started.code, 3, 'the user confirms the code next')
     const prompt = JSON.parse(started.stdout)
     assert.equal(prompt.userCode, 'ABCD-1234')
     assert.equal(prompt.verificationUrl, `${h.base}/device?user_code=ABCD-1234`)

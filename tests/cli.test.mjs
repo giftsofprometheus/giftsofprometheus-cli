@@ -42,15 +42,23 @@ test('CLI validates credentials and business responses while preserving raw JSON
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
+          // A person runs these, also when the tests run under an agent
+          GOP_AGENT: '0',
         },
         timeout: 5000,
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -75,7 +83,7 @@ test('CLI validates credentials and business responses while preserving raw JSON
 
     for (const path of ['/api/users', '/api/knowledge/../users', '/api/knowledge/%2e%2e/graphql', 'http://example.com/api/knowledge/talks']) {
       const outside = await cli(['request', path])
-      assert.equal(outside.code, 1, path)
+      assert.equal(outside.code, 2, path)
       assert.ok(outside.data.error.message, path)
     }
 
@@ -128,15 +136,23 @@ test('ask and catalog search send the saved session and validate options before 
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
+          // A person runs these, also when the tests run under an agent
+          GOP_AGENT: '0',
         },
         timeout: 5000,
       })
 
       let output = ''
+      let failure = ''
       child.stdout.on('data', chunk => (output += chunk))
+      // In JSON mode an error goes to stderr as one document, and stdout stays empty
+      child.stderr.on('data', chunk => (failure += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output) }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
     })
 
   try {
@@ -149,7 +165,10 @@ test('ask and catalog search send the saved session and validate options before 
     await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
     const result = await cli(['ask', 'a', '--q', 'b', '--q', 'c', '--limit', '5', '--per-talk', '1'])
     assert.equal(result.code, 0)
-    assert.deepEqual(result.data, { recId: 'result', items: [] })
+    // The hint of an empty search is also in the JSON, for an agent that drops stderr
+    assert.deepEqual(Object.keys(result.data), ['next', 'recId', 'items'])
+    assert.deepEqual(result.data.items, [])
+    assert.match(result.data.next[0], /^no transcript passage matches/)
     assert.deepEqual(requests.at(-1), {
       path: '/api/knowledge/passages?q=a&q=b&q=c&limit=5&perTalk=1',
       method: 'GET',
@@ -165,7 +184,7 @@ test('ask and catalog search send the saved session and validate options before 
       ['ask', 'a', '--limit', 'x'],
       ['ask', 'a', '--per-talk', 'x'],
     ])
-      assert.equal((await cli(args)).code, 1)
+      assert.equal((await cli(args)).code, 2)
     assert.equal(requests.length, count)
   } finally {
     server.close()

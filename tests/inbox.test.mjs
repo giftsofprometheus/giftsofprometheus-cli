@@ -59,7 +59,10 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
           NO_COLOR: '1',
         },
         timeout: 5000,
@@ -101,8 +104,8 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
     assert.match(off.output, /project news off, weekly letter off/)
 
     const wrong = await cli(['inbox', 'subscribe', '--mailing', 'ads'])
-    assert.equal(wrong.code, 1)
-    assert.match(JSON.parse(wrong.output).error.message, /updates, digest or all/)
+    assert.equal(wrong.code, 2, 'a bad value is a bad call')
+    assert.match(JSON.parse(wrong.stderr).error.message, /Allowed choices are updates, digest, all/)
 
     gateway = true
     const before = requests.length
@@ -110,7 +113,7 @@ test('inbox reads and switches the agent inbox, and a hint of the service reache
     gateway = false
     assert.equal(lost.code, 1)
     assert.equal(requests.length - before, 1, 'a read that marks messages read is never repeated')
-    assert.match(JSON.parse(lost.output).error.nextStep, /inbox --include-read/)
+    assert.match(JSON.parse(lost.stderr).error.nextStep, /inbox --include-read/)
 
     const profile = await cli(['profile', 'get'])
     assert.equal(profile.code, 0)

@@ -41,7 +41,10 @@ test('similar talks, transcript and favorites carry the recId of the list and su
           GIFTSOFPROMETHEUS_URL: base,
           XDG_CONFIG_HOME: config,
           GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+          GOP_NO_TELEMETRY: '1',
           GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
+          GOP_OUTPUT: 'text',
         },
         timeout: 5000,
       })
@@ -51,7 +54,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
       child.stdout.on('data', chunk => (output += chunk))
       child.stderr.on('data', chunk => (errors += chunk))
       child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output), stderr: errors }))
+      child.on('close', code => resolve({ code, data: JSON.parse(output || errors.trim().split('\n').at(-1)), stderr: errors }))
     })
 
   try {
@@ -68,7 +71,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
     const content = await cli(['talks', 'content', 'next', '--rec-id', recId])
     assert.equal(content.code, 0)
     assert.deepEqual(requests.at(-1), {
-      path: `/api/knowledge/talks/next/content?recId=${recId}`,
+      path: `/api/knowledge/talks/next/content?recId=${recId}&paragraphs=1`,
       method: 'POST',
       authorization: 'Bearer secret',
       body: undefined,
@@ -78,7 +81,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
 
     const plain = await cli(['talks', 'content', 'next'])
     assert.equal(plain.code, 0)
-    assert.equal(requests.at(-1).path, '/api/knowledge/talks/next/content')
+    assert.equal(requests.at(-1).path, '/api/knowledge/talks/next/content?paragraphs=1')
 
     const bookmark = await cli(['favorites', 'add', 'next', '--rec-id', recId])
     assert.equal(bookmark.code, 0)
@@ -89,7 +92,7 @@ test('similar talks, transcript and favorites carry the recId of the list and su
 
     const count = requests.length
     const invalid = await cli(['talks', 'content', 'next', '--rec-id', 'not-a-uuid'])
-    assert.equal(invalid.code, 1)
+    assert.equal(invalid.code, 2)
     assert.equal(requests.length, count, 'an invalid recId is refused before any request')
   } finally {
     server.close()

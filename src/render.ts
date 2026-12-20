@@ -1,5 +1,6 @@
 // Text a person reads in a terminal. With --json the CLI prints the service's JSON instead; that output is the agents' contract
 import { z } from 'zod'
+import { detectAgent } from './output.js'
 
 // Server text reaches a terminal: remove control characters so a response cannot inject ANSI or OSC escape sequences
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this function
@@ -16,7 +17,8 @@ const clean = (value: string) =>
     .map(line => printable(line).replace(/\*\*(.+?)\*\*/g, (_, inner: string) => bold(inner)))
     .join('\n')
 
-const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== 'dumb'
+// Colour is for a person: not in a pipe, not under an agent, never with NO_COLOR
+const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== 'dumb' && !detectAgent(process.env).agent
 
 const style = (code: string) => (text: string) => (color ? `\u001b[${code}m${text}\u001b[0m` : text)
 
@@ -51,16 +53,20 @@ export const talkSchema = z.object({
   topics: z.array(z.object({ title: z.string() })).default([]),
   event: z.object({ name: z.string() }).nullish(),
   durationMs: z.number().nullish(),
-  publication: z.object({ url: z.string().nullish() }).nullish(),
+  publication: z.object({ url: z.string().nullish(), availability: z.string().optional() }).nullish(),
   reason: z.string().nullish(),
   bookmarked: z.boolean().nullish(),
+  // The site page of the talk from the service, with the recId of the list when it has one; an older service sends none
+  url: z.string().nullish(),
 })
 
 type Talk = z.infer<typeof talkSchema>
 
 type Context = { launcher: string; base: string }
 
-const talkUrl = (context: Context, slug: string) => `${context.base}/talks/${encodeURIComponent(slug)}`
+/** The page the service names; without it (an older service) the CLI builds the address from the slug */
+const talkUrl = (context: Context, talk: Pick<Talk, 'slug' | 'url'>) =>
+  talk.url ? printable(talk.url) : `${context.base}/talks/${encodeURIComponent(talk.slug)}`
 
 const people = (talk: Talk) => talk.speakers.map(s => (s.organization ? `${s.name} (${s.organization})` : s.name)).join(', ')
 
@@ -78,7 +84,7 @@ function card(context: Context, talk: Talk, n: number) {
   if (tldr(talk)) lines.push(`   ${printable(tldr(talk))}`)
 
   if (talk.reason) lines.push(`   ${dim('Why:')} ${printable(talk.reason)}`)
-  lines.push(`   ${dim(talkUrl(context, talk.slug))}`)
+  lines.push(`   ${dim(talkUrl(context, talk))}`)
 
   return lines.join('\n')
 }
@@ -198,14 +204,15 @@ export function talkDetails(context: Context, talk: Talk) {
 
   if (details) lines.push(dim(printable(details)))
 
-  for (const s of talk.speakers) lines.push(dim(printable([s.name, s.jobTitle, s.organization].filter(Boolean).join(', '))))
+  for (const s of talk.speakers) lines.push(dim(printable([s.name, s.jobTitle, s.organization || 'company not listed'].filter(Boolean).join(', '))))
 
   if (talk.topics.length) lines.push(dim(`Topics: ${printable(talk.topics.map(t => t.title).join(', '))}`))
 
   if (talk.description) lines.push('', clean(talk.description))
-  lines.push('', `${dim('Page:')}  ${talkUrl(context, talk.slug)}`)
+  lines.push('', `${dim('Page:')}  ${talkUrl(context, talk)}`)
 
-  if (talk.publication?.url) lines.push(`${dim('Video:')} ${printable(talk.publication.url)}`)
+  // A video that no longer plays is not offered, as in JSON
+  if (talk.publication?.url && talk.publication.availability !== 'unavailable') lines.push(`${dim('Video:')} ${printable(talk.publication.url)}`)
 
   return lines.join('\n')
 }
@@ -221,7 +228,7 @@ export const outlineSchema = contentBase.extend({ transcriptSegments: z.number()
 /** Transcript lines with a heading where each chapter starts; an outline lists the chapters only */
 export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof outlineSchema>) {
   const lines = [bold(printable(value.title))]
-  const names = value.speakers.map(s => [s.name, s.jobTitle, s.organization].filter(Boolean).join(', '))
+  const names = value.speakers.map(s => [s.name, s.jobTitle, s.organization || 'company not listed'].filter(Boolean).join(', '))
 
   if (names.length) lines.push(dim(printable(names.join('; '))))
 
@@ -260,13 +267,14 @@ export const passagesSchema = z.object({
 })
 
 export function passages(context: Context, value: z.infer<typeof passagesSchema>) {
-  if (!value.items.length) return 'Nothing found. Try other wording or another language.'
+  if (!value.items.length) return 'No passages found.'
 
   return value.items
     .map((item, i) => {
       const lines = [`${dim(`${i + 1}.`)} ${bold(printable(item.talk.title))}`]
 
       if (meta(item.talk)) lines.push(`   ${dim(printable(meta(item.talk)))}`)
+      lines.push(`   ${dim(talkUrl(context, item.talk))}`)
 
       for (const passage of item.passages) {
         lines.push('', `   ${dim(`[${clock(passage.startMs)}]${passage.chapter ? ` ${printable(passage.chapter)}` : ''}`)}`)
@@ -349,6 +357,8 @@ export const doctorSchema = z.object({
   update: z.object({ installed: z.boolean(), current: z.string(), latest: z.string().nullable(), available: z.boolean(), command: z.string() }),
   skills: z.array(z.object({ path: z.string(), status: z.string(), version: z.string().nullable() })),
   nextStep: z.string().nullable(),
+  output: z.object({ mode: z.string(), reason: z.string(), agent: z.string().nullable(), detail: z.string() }).optional(),
+  telemetry: z.object({ on: z.boolean(), offBy: z.string().optional() }).optional(),
 })
 
 export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
@@ -361,6 +371,10 @@ export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
     row(value.authenticated, 'Account', value.authenticated ? 'signed in' : 'not signed in'),
     row(null, 'Session', value.configPath),
     row(!value.update.available, 'CLI', cli),
+    ...(value.output ? [row(null, 'Output', `${printable(value.output.mode)} (${printable(value.output.detail)})`)] : []),
+    ...(value.telemetry
+      ? [row(null, 'Reports', value.telemetry.on ? 'usage report after each command is on' : `usage report is off (${printable(value.telemetry.offBy ?? '')})`)]
+      : []),
   ]
 
   if (!value.skills.length) lines.push(row(null, 'Skill', 'not installed in any agent'))
@@ -373,13 +387,38 @@ export function doctor(context: Context, value: z.infer<typeof doctorSchema>) {
   return lines.join('\n')
 }
 
-export const loginPromptSchema = z.object({ verificationUrl: z.string(), userCode: z.string(), expiresIn: z.number() })
+export const loginPromptSchema = z.object({
+  verificationUrl: z.string(),
+  userCode: z.string(),
+  expiresIn: z.number(),
+  nextStep: z.string().optional(),
+  message: z.string().optional(),
+})
 
 export function loginPrompt(context: Context, value: z.infer<typeof loginPromptSchema>) {
   return [
+    ...(value.message ? [printable(value.message)] : []),
     `Open ${value.verificationUrl}`,
     `and confirm the code ${bold(value.userCode)} within ${Math.ceil(value.expiresIn / 60)} min.`,
-    `Then run: ${context.launcher} login --wait`,
+    value.nextStep ? `Next: ${printable(value.nextStep)}` : `Then run: ${context.launcher} login --wait`,
+  ].join('\n')
+}
+
+/** A wait for a person that ran out of time (exit 4), or a pending request without a form of its own */
+export const pendingSchema = z.object({
+  status: z.literal('pending'),
+  url: z.string().nullable(),
+  code: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+  nextStep: z.string(),
+})
+
+export function pending(value: z.infer<typeof pendingSchema>) {
+  return [
+    'Still waiting for the confirmation.',
+    ...(value.url ? [`Link: ${printable(value.url)}`] : []),
+    ...(value.code ? [`Code: ${bold(printable(value.code))}`] : []),
+    `Next: ${printable(value.nextStep)}`,
   ].join('\n')
 }
 
@@ -401,6 +440,7 @@ const briefSchema = z.object({
   speakers: z.array(z.string()),
   event: z.string().nullable(),
   reason: z.string().optional(),
+  url: z.string().optional(),
 })
 
 const fromBrief = (t: z.infer<typeof briefSchema>): Talk => ({
@@ -411,6 +451,7 @@ const fromBrief = (t: z.infer<typeof briefSchema>): Talk => ({
   topics: [],
   event: t.event ? { name: t.event } : null,
   reason: t.reason,
+  url: t.url,
 })
 
 export const deckSchema = z.object({ deck: z.array(briefSchema.extend({ n: z.number() })) })
@@ -439,6 +480,34 @@ export function preview(context: Context, value: z.infer<typeof previewSchema>) 
   lines.push(dim(`Save to the account: ${context.launcher} onboarding finish`))
 
   return lines.join('\n')
+}
+
+export const skillTopicsSchema = z.object({ topics: z.array(z.object({ name: z.string(), summary: z.string() })) })
+
+export function skillTopics(context: Context, value: z.infer<typeof skillTopicsSchema>) {
+  const width = Math.max(0, ...value.topics.map(topic => topic.name.length))
+
+  return [...value.topics.map(topic => `${topic.name.padEnd(width)}  ${topic.summary}`), '', `Read one: ${context.launcher} skill read <topic>`].join('\n')
+}
+
+export const skillTopicSchema = z.object({ text: z.string() })
+
+export const skillTopic = (value: z.infer<typeof skillTopicSchema>) => value.text
+
+export const skillSearchSchema = z.object({
+  query: z.string(),
+  partial: z.boolean(),
+  topics: z.array(z.object({ name: z.string(), summary: z.string(), lines: z.array(z.object({ line: z.number(), text: z.string() })) })),
+})
+
+export function skillSearch(context: Context, value: z.infer<typeof skillSearchSchema>) {
+  if (!value.topics.length) return `No topic mentions "${printable(value.query)}". List them: ${context.launcher} skill topics`
+
+  const found = value.topics.map(topic => [`${topic.name}: ${topic.summary}`, ...topic.lines.map(line => `  ${line.line}: ${line.text}`)].join('\n'))
+
+  const head = value.partial ? `No line holds every word of "${printable(value.query)}"; the lines with the most of them:\n\n` : ''
+
+  return `${head}${found.join('\n\n')}\n\nRead one: ${context.launcher} skill read <topic> [--lines <from>:<to>]`
 }
 
 export const skillUpdateSchema = z.object({
@@ -531,7 +600,7 @@ export function share(value: z.infer<typeof shareSchema>) {
     `${value.status === 'draft' ? 'Draft (only you can open it)' : `Published, ${ACCESS.get(value.visibility) ?? printable(value.visibility)}`}: ${printable(value.url)}`,
   ]
 
-  if (value.expiresAt) lines.push(dim(`Deleted on ${value.expiresAt.slice(0, 10)} unless published`))
+  if (value.expiresAt) lines.push(dim(`Deleted on ${printable(value.expiresAt.slice(0, 10))} unless published`))
 
   if (value.talks) lines.push(dim(`Cites ${value.talks} catalog talk${value.talks === 1 ? '' : 's'}`))
 
@@ -557,7 +626,7 @@ export function shareList(value: z.infer<typeof shareListSchema>, empty: string)
   return value.items
     .map(
       item =>
-        `${bold(printable(item.title))}\n  ${item.status === 'draft' ? 'draft' : printable(item.visibility)} · ${printable(item.url)} · ${item.updatedAt.slice(0, 10)}`
+        `${bold(printable(item.title))}\n  ${item.status === 'draft' ? 'draft' : printable(item.visibility)} · ${printable(item.url)} · ${printable(item.updatedAt.slice(0, 10))}`
     )
     .join('\n')
 }
