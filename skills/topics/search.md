@@ -27,7 +27,7 @@ Reading never needs the user's confirmation: search, open talks and transcripts 
 - An `ask` without `items` has a hint in `next`: the search already matched the meaning of every wording. Do not run it again with new wordings of the same question. A name, a title or a conference may find nothing there while the talk exists: look for it with `talks search`. Otherwise tell the user the catalog has no talk on it and offer to tell the editor (topic `suggest`).
 - A weak `talks search` (page 1 with `weak: true`: no `items`, or at most 5 for a query of 3 or more words) has a hint in `next`, and may have `alternatives`: shorter queries made of the same words, each with the number of talks it finds (`total`). If the found talks already answer the user, use them. Otherwise run the first alternative.
 - If `ask` fails with code `passages_unavailable`, use `talks search`.
-- A search that repeats one of the last 30 minutes has `repeated: true`, the sixth fruitless search in a row has `fruitlessSearches`, and the fifth search within two minutes has `recentSearches`, each with a hint in `next`. Then stop searching: answer from what you found, or tell the user the catalog has no talk on it and offer to tell the editor.
+- A search that repeats one of the last 30 minutes has `repeated: true`, and the sixth fruitless search in a row has `fruitlessSearches`, each with a hint in `next`: then stop searching, answer from what you found, or tell the user the catalog has no talk on it and offer to tell the editor. The fifth search within 45 seconds on this installation has `recentSearches` and says so in `next`: the results of the searches already run are there to answer from.
 <!-- /cli -->
 <!-- mcp -->
 - Passage search with no passages has already matched the meaning of every wording. Do not run it again with new wordings of the same question. A name, a title or a conference may find nothing there while the talk exists: look for it with talk search. Otherwise tell the user the catalog has no talk on it and offer to tell the editor (topic `suggest`).
@@ -50,7 +50,7 @@ The first page of talk search also lists organizers (a podcast, a channel, a con
 
 <!-- cli -->
 - Open a found transcript with `talks content <slug>` and the `recId` of the list it came from. To read around a passage, take `--outline` for the chapters (a look at the outline does not count as reading the talk and does not hide it from the feed), then `--from`/`--to` for the stretch you need instead of the whole transcript.
-- The transcript comes as `paragraphs`, each with `startMs` (milliseconds from the start of the talk), `url` (the talk page at that moment) and `text`. A talk without a transcript returns none.
+- The transcript comes as `paragraphs`, each with `startMs` (milliseconds from the start of the talk), `url` (the talk page at that moment) and `text`. With `--from`/`--to` they hold the text that starts in that stretch. A talk without a transcript returns an empty list.
 <!-- /cli -->
 <!-- mcp -->
 - Read the outline first (`part=outline`): the chapters with their times. Then read the stretch you need (`part=range` with `from` and `to`, at most 10 minutes per call) instead of the whole transcript.

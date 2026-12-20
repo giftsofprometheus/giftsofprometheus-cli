@@ -6,12 +6,12 @@ surfaces: cli
 
 # Errors and exit codes
 
-In JSON mode stdout holds the result. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty; `status` is the HTTP status of the service's answer, or the exit code for an error of the call itself. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `feedback`. `login --wait` is the one exception: a declined or expired sign-in is its result on stdout, with exit 1 (topic `sign-in`).
+In JSON mode stdout holds the result. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty; `status` is the HTTP status of the service's answer, or the exit code for an error of the call itself. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `feedback`. A sign-in that ended without the account is the one exception: `login --wait`, and `login --start` after the user declined the code, print `{"signedIn":false,"status","message"}` on stdout with exit 1 and nothing on stderr (topic `sign-in`).
 
 The exit code says who acts next:
 
 - `0`: done.
-- `1`: failed; decide by `code` as below.
+- `1`: failed; decide by `code` of the error on stderr as below, or, for a sign-in that ended, say its `message`.
 - `2`: a bad call: an unknown command, option or value (code `invalid_usage`), or a request the service refused as invalid (codes such as `invalid_request`, `invalid_rec_id`, `unknown_topic`, `unknown_recommendation`). Fix the call from `message` and `nextStep` and run it again; do not ask the user.
 - `3`: a person is needed: a sign-in, a confirmation in the browser or in Telegram, consent to a public page. Give the user the link, the code or the question in one message and end your turn.
 - `4`: the person has not answered yet. Run the command in `nextStep` (a `--wait`) to keep waiting.

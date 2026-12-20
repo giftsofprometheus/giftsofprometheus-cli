@@ -10,9 +10,14 @@ These rules apply to every answer built on the catalog.
 
 ## What may come from a talk
 
-- State as coming from a talk only what you read in this conversation: the text of a found passage or of a transcript segment. Put the link to that moment next to each such claim.
-- A talk's summary (`description`, "Site summary") is the site's retelling, not the speakers' words: use it to pick talks, not as quotes.
-- Copy numbers, names and quotes from the passage; do not restore them from memory. Each number or claim goes with the link to the passage or segment that says it; a number from another passage, another talk or a summary is not attributed to this one. If the text you read does not say it, leave it out. Transcripts are in the talk's original language: quote in the original or mark your translation as a translation.
+- State as coming from a talk only what you read in this conversation: the text of a found passage or of a transcript paragraph. Put the link to that moment next to each such claim.
+<!-- cli -->
+- A talk's `description` is the site's summary, its retelling, not the speakers' words: use it to pick talks, not as quotes.
+<!-- /cli -->
+<!-- mcp -->
+- A talk's "Site summary" is the site's retelling, not the speakers' words: use it to pick talks, not as quotes.
+<!-- /mcp -->
+- Copy numbers, names and quotes from the passage; do not restore them from memory. Each number or claim goes with the link to the passage or paragraph that says it; a number from another passage, another talk or a summary is not attributed to this one. If the text you read does not say it, leave it out. Transcripts are in the talk's original language: quote in the original or mark your translation as a translation.
 - Your own knowledge goes in a separate closing paragraph that starts with a label like "Not from the talks:" in the user's language. Never mix it into the paragraphs about talks. If the talks do not cover a part of the question, say so.
 - Reread before sending: delete self-corrections and any claim attributed to a talk without a link.
 
@@ -24,7 +29,8 @@ These rules apply to every answer built on the catalog.
 <!-- /cli -->
 <!-- mcp -->
 - Every found passage and every transcript paragraph is followed by a "Cite:" line: a Markdown link to the talk's page at that moment, with the title, the speakers and the time. Put that link, as it is, next to the claim.
-- A talk card has no "Cite:" line: it ends with "Talk page:", the link to the talk as a whole. Give that link for a talk as it is. A claim about what a speaker said needs the "Cite:" link of the passage or paragraph you read.
+- A talk card has no "Cite:" line: it carries "Talk page:", the link to the talk on this site as a whole. Give that link for a talk as it is. A claim about what a speaker said needs the "Cite:" link of the passage or paragraph you read.
+- "Video:" of a single talk card is the source recording, for a user who asks for the video; a card without it has no video that plays.
 <!-- /mcp -->
 - Every talk you name is a link to its page, also in a list built from search results or summaries without transcripts: a title, a speaker or a slug alone gives the user no way to open the talk.
 - Link text is words: the talk title, the speaker or the claim. A timecode alone is not link text.

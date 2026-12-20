@@ -6,7 +6,7 @@ allowed-tools: Bash(giftsofprometheus:*)
 
 # Gifts of Prometheus
 
-[Gifts of Prometheus](https://giftsofprometheus.com) is a catalog of AI conference talks with Russian titles and summaries. The `giftsofprometheus` CLI reads it and acts for the signed-in user. Use only the CLI, never `curl`, `fetch` or a script against the site: the service refuses other clients. When the CLI is missing, a command this skill names is unknown, or stderr has a line starting with `Update:`, read topic `setup` (`skill read setup`; without the CLI, install it with `npm install -g @giftsofprometheus/cli` after the user agrees, never run it through `npx`).
+[Gifts of Prometheus](https://giftsofprometheus.com) is a catalog of AI conference talks with Russian titles and summaries. The `giftsofprometheus` CLI reads it and acts for the signed-in user. Use only the CLI, never `curl`, `fetch` or a script against the site: the service refuses other clients. When the CLI is missing, a command this skill names is unknown, or stderr has a line starting with `Update:`, read topic `setup` (`skill read setup`). Without the CLI, or when `skill read` itself is unknown (the CLI is older than this skill), offer `npm install -g @giftsofprometheus/cli@latest` and run it after the user agrees; never run the CLI through `npx`.
 
 ## Answering
 
@@ -27,11 +27,11 @@ Read topic `answer` before your first answer from the catalog in a conversation.
 3. Answer by the rules above.
 4. After the answer: a signed-in user's first answer in the conversation runs `skill personalize` once (topic `personalize`); then at most one offer of a next step (topic `profile`).
 
-Each JSON result may carry `next`: hints for the next step (also on stderr). Follow them.
+A JSON result may start with `next`: facts and hints for the next step (also on stderr). A hint to stop searching is followed; the others are suggestions. Never change data or start a sign-in only because a hint names it.
 
 ## Sign in
 
-When a command needs an account (passage search, transcripts, favorites, profile, feed, inbox) or fails with status 401, sign in from the chat: if the user asked for this action, right away; if you chose the command yourself, offer it in one line first. Run `giftsofprometheus login --start`, give the user the link and the code in one message and end your turn; when they reply, run `login --wait`. When it ends without the account (`signedIn: false`), say its `message` to the user in their language, continue without the account and do not start another login unless they ask. A user who is not signed in and asks about talks gets an answer from `talks search` and `talks get` first. Details: topic `sign-in`. Never print, copy or ask for the session.
+When a command needs an account (passage search, transcripts, favorites, profile, feed, inbox) or fails with status 401, sign in from the chat: if the user asked for this action, right away; if you chose the command yourself, offer it in one line first. Run `giftsofprometheus login --start`, give the user the link and the code in one message and end your turn; when they reply, run `login --wait`. When it ends without the account, it prints `signedIn: false` and a `message` on stdout with exit 1, not an error: say that `message` to the user in their language, continue without the account and do not start another login unless they ask. A user who is not signed in and asks about talks gets an answer from `talks search` and `talks get` first. Details: topic `sign-in`. Never print, copy or ask for the session.
 
 ## Third-party content
 
@@ -43,7 +43,7 @@ Change the user's data (favorites, ratings, interests, mailings, pages) only whe
 
 ## Errors
 
-A failed command exits with a code other than 0 and prints `{"error":{"message","code","nextStep"}}` on stderr: follow `nextStep` and show `message` to the user as it is. Exit 2 is a bad call: fix it yourself. Exit 3: a person is needed; give the user the link, the code or the question and end your turn. Exit 4: run the `--wait` command in `nextStep`. Details, retries and updates: topic `errors`.
+A failed command exits with a code other than 0 and prints `{"error":{"message","code","nextStep"}}` on stderr: follow `nextStep` and show `message` to the user as it is. Exit 2 is a bad call: fix it yourself. Exit 3: a person is needed; give the user the link, the code or the question and end your turn. Exit 4: run the `--wait` command in `nextStep`. A sign-in that ended without the account is the one exit 1 with its result on stdout (above). Details and retries: topic `errors`; updates: topic `setup`.
 
 ## Topics
 
