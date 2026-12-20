@@ -274,15 +274,18 @@ async function request(
     if (left <= 0) throw new DeadlineReached()
 
     // The headers and the body in one scope: the time limit covers both, and a body that breaks off is a transport failure
+    const limit = new AbortController()
+    const timer = setTimeout(() => limit.abort(new DOMException('The request timed out', 'TimeoutError')), Math.min(timeoutMs, left))
+
     try {
       response = await fetch(target, {
         method,
         headers,
         redirect: 'error',
-        signal: AbortSignal.timeout(Math.min(timeoutMs, left)),
+        signal: limit.signal,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-      answer = await response.text()
+      answer = await bodyWithin(response, limit.signal)
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError'
 
@@ -303,6 +306,8 @@ async function request(
           : `The answer of the service broke off (HTTP ${response.status}): ${reason}. Whether the request took effect is unknown.`,
         response?.status
       )
+    } finally {
+      clearTimeout(timer)
     }
 
     // Parsed from the text, which --raw prints as it came. An empty body is an answer without data; a broken one is not
@@ -374,6 +379,35 @@ async function request(
 // Two repeats after a gateway error or a connection failure: a deploy switch or a dropped keep-alive connection passes in seconds
 /** The service could not be reached or its proxy failed: a matter of the network, not of the CLI */
 class TransportError extends ApiError {}
+
+/**
+ * The text of a body, ended by `signal` too: Node 22 aborts the request on the signal but may never settle a read of a body
+ * that stalled after its headers. The body is read with a reader of its own, so the signal can cancel it and its
+ * connection does not keep the process alive.
+ */
+async function bodyWithin(response: Response, signal: AbortSignal): Promise<string> {
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  const stop = () => reader.cancel(signal.reason).catch(() => {})
+  let text = ''
+
+  signal.addEventListener('abort', stop, { once: true })
+
+  try {
+    for (;;) {
+      if (signal.aborted) throw signal.reason
+      const chunk = await reader.read()
+
+      if (signal.aborted) throw signal.reason
+
+      if (chunk.done) return text + decoder.decode()
+      text += decoder.decode(chunk.value, { stream: true })
+    }
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
 
 /** JSON of a body, or undefined when it does not parse */
 function parsedJson(text: string): unknown {
