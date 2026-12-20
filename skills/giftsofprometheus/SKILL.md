@@ -63,7 +63,7 @@ Change the user's data (favorites, ratings, interests, mailings, pages) only whe
 
 ## Errors
 
-In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `feedback`. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
+In JSON mode stdout holds only data. A failure exits with a code other than 0, prints one `{"error":{"message","status","code","nextStep","feedback"}}` on stderr and leaves stdout empty; `status` is the HTTP status of the service's answer, or the exit code for an error of the call itself. `feedback` is present on failures of the CLI (exit 1, not a network failure): see topic `feedback`. After a command that succeeded, stderr holds only plain lines such as `Next:` hints, never JSON.
 
 The exit code says who acts next:
 

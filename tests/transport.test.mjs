@@ -10,6 +10,9 @@ import { test } from 'node:test'
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
 test('an answer that breaks off after its headers is a transport failure, never data or a fault of the CLI', async () => {
+  // Requests of the read that breaks off once and then answers
+  let cutOnce = 0
+
   const server = createServer((request, response) => {
     request.resume()
     request.on('end', () => {
@@ -20,6 +23,17 @@ test('an answer that breaks off after its headers is a transport failure, never 
         response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' })
         response.write('{"items":[')
         setTimeout(() => response.socket.destroy(), 50)
+      } else if (path === '/api/knowledge/cut-once') {
+        cutOnce += 1
+
+        if (cutOnce === 1) {
+          response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' })
+          response.write('{"items":[')
+          setTimeout(() => response.socket.destroy(), 50)
+        } else {
+          response.setHeader('Content-Type', 'application/json')
+          response.end('{"items":[]}')
+        }
       } else if (path === '/api/knowledge/broken') {
         response.setHeader('Content-Type', 'application/json')
         response.end('<html>proxy</html>')
@@ -78,6 +92,17 @@ test('an answer that breaks off after its headers is a transport failure, never 
     assert.equal(cut.stdout, '', 'no {} as data')
     assert.match(errorOf(cut).message, /broke off/)
     assert.equal(errorOf(cut).feedback, undefined, 'a network failure is not a fault of the CLI')
+
+    // A read is safe to repeat: a GET whose body broke off is sent again
+    const again = await cli(['request', '/api/knowledge/cut-once'])
+    assert.equal(again.code, 0, again.stderr)
+    assert.deepEqual(JSON.parse(again.stdout), { items: [] })
+    assert.equal(cutOnce, 2)
+
+    // An error of the call itself carries its exit code as status
+    const usage = await cli(['talks', 'list', '--page', 'x'])
+    assert.equal(usage.code, 2)
+    assert.deepEqual([errorOf(usage).code, errorOf(usage).status], ['invalid_usage', 2])
 
     const broken = await cli(['request', '/api/knowledge/broken'])
     assert.equal(broken.code, 1)
