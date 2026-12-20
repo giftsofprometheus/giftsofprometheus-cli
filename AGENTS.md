@@ -4,7 +4,8 @@ Instructions for AI coding agents working in this repository.
 
 ## Layout
 
-- `src/index.ts`: the whole CLI (commander). Responses from the service are validated with zod before use.
+- `src/index.ts`: the CLI (commander). Responses from the service are validated with zod before use.
+- `src/output.ts`: the output mode (JSON or text) and the agent detection.
 - `skills/giftsofprometheus/SKILL.md`: the agent skill. It ships in the npm package, prints with `giftsofprometheus skill` and installs with `npx skills add`.
 - `.claude-plugin/marketplace.json`: the Claude Code plugin marketplace entry for the skill.
 - `server.json`: the listing of the remote MCP server `com.giftsofprometheus/talks` in the official MCP Registry. It is not part of the npm package. To change the listing, edit it, raise `version`, then `mcp-publisher login dns --domain giftsofprometheus.com --private-key "$(security find-generic-password -s mcp-registry-dns-key -w)"` and `mcp-publisher publish`. The key is in the owner's macOS Keychain; its public part is the `v=MCPv1` TXT record on the apex of giftsofprometheus.com (zone in `infra-dns`).
@@ -22,8 +23,9 @@ Use pnpm. `pnpm check` runs lint (oxlint with the quality plugin), formatting (o
 - The CLI calls only the public API prefixes listed in `publicApi` in `src/index.ts`. Do not add internal service endpoints, admin routes or hosts other than the configured origin.
 - The `User-Agent` stays `giftsofprometheus/<version>`: the service recognizes the CLI by this prefix when it names the device on the account page.
 - Never log, print or include the stored session token in errors.
-- Without `--json` a command prints text for a person through a renderer in `src/render.ts`; the renderer checks the shape with zod and falls back to indented JSON, so a service change never breaks a command. `request` stays JSON. Server text goes through `printable` before it reaches the terminal.
-- `--json` output is a contract for agents: one JSON document on stdout, errors as `{"error":{"message","status","code"?,"nextStep"?}}` with exit code 1. `code` is the service's stable error code, and agents decide by it. Keep it stable.
+- The output mode is chosen in this order: an explicit flag (`--json`, `--text`, `-o text|json`), then `GOP_OUTPUT`, then JSON when an agent runs the CLI (`detectAgent` in `src/output.ts`; `GOP_AGENT=0/1` turns the detection off or on) or stdout is not a terminal, else text. `doctor` shows the mode and the reason. Colour is only for a person in a terminal.
+- In text mode a command prints text for a person through a renderer in `src/render.ts`; the renderer checks the shape with zod and falls back to indented JSON, so a service change never breaks a command. `request` stays JSON. Server text goes through `printable` before it reaches the terminal.
+- JSON output is a contract for agents: one JSON document on stdout, errors as `{"error":{"message","status","code"?,"nextStep"?}}` with exit code 1. `code` is the service's stable error code, and agents decide by it. Keep it stable.
 - Commands that change the user's data (`favorites add/remove`, `profile update`) run only on an explicit command. Do not add side effects to read commands.
 
 ## When a command changes
@@ -39,6 +41,8 @@ Update all of the following in the same change:
 ## Documentation
 
 Do not hard-wrap prose in Markdown. Do not use emojis.
+
+The README, the skill (`skills/`), new CHANGELOG sections and every text the CLI prints (help, examples, hints, errors) are public and go to users and their agents. They carry no development context: no ADR or task ids (`GOP-…`), no links or paths into the private service repository, no notes on benchmarks, evals or release order. Say what the command does and what the user or agent should do; keep the why in the pull request.
 
 The README is in Russian and also brings readers to the site. Keep it so:
 

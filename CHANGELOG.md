@@ -1,8 +1,16 @@
 # Changelog
 
-## 0.17.0
+## 0.18.0
 
-- Talks carry `url`, the page of the talk on the site with the `recId` of the list when it has one (giftsofprometheus GOP-203). Text output prints it for every talk, also under the talk of an `ask` result; `--json` keeps it, and onboarding cards keep it too. Without it (an older service) the CLI builds the page from the slug as before.
+The contract for agents changes in this release: see the items marked **Contract**.
+
+- **Contract.** JSON without `--json`: the CLI prints JSON when an agent runs it or stdout is not a terminal, and text only for a person in a terminal. The order: an explicit flag (`--json`, the new `--text`, or `-o text|json`), then `GOP_OUTPUT=json|text`, then an agent (`CLAUDECODE`, `CLAUDE_CODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `CLINE_ACTIVE`, `OPENCODE`, `OPENCODE_CLIENT`, `AUGMENT_AGENT`, `ANTIGRAVITY_AGENT`, `COPILOT_MODEL`, `COPILOT_ALLOW_ALL`, `GROK_AGENT`, `AI_AGENT`) or a pipe, else text. `GOP_AGENT=0` turns the agent detection off, `GOP_AGENT=1` turns it on. A script that pipes the text output now gets JSON: pass `--text`. `skill` and `skill --path` still print the Markdown of the skill and its path, also with `--json`. `--json` and `--text` together are refused, so is an unknown `GOP_OUTPUT`.
+- `doctor` returns `output`: the mode, the reason (`flag`, `env`, `agent`, `pipe` or `terminal`), the detected agent and what decided it; the text form prints it as `Output`.
+- The browser sign-in on a 401 starts only for a person: an agent in a terminal that asked for `--text` gets the error and the sign-in steps, as in JSON.
+- Colour only for a person: no bold or dim text under an agent. `NO_COLOR` works as before.
+- The agent label of a shared page (`sourceAgent`) comes from the same detection, so it names more agents; `CURSOR_TRACE_ID`, which Cursor sets in a person's terminal too, no longer counts as the Cursor agent.
+- Skill: `--json` is no longer passed to every command; `doctor` tells when the CLI prints text, and then `--json` or `GOP_OUTPUT=json` is the explicit way.
+- Talks carry `url`, the page of the talk on the site with the `recId` of the list when it has one. Text output prints it for every talk, also under the talk of an `ask` result; `--json` keeps it, and onboarding cards keep it too. Without it (an older service) the CLI builds the page from the slug as before.
 - `login --start` returns `nextStep`: give the user the link and the code in one message and end the turn, then run `login --wait` when they reply. The text output prints it as `Next:`. The sign-in steps of a 401 say the same.
 - An `ask` without passages prints a `Next:` line on stderr: do not repeat the search with new wordings of the same question, look up a name, a title or a conference with `talks search`, else tell the user the catalog has no talk on it and offer `suggest`. The text output says `No passages found.` instead of advising other wordings.
 - Skill: a talk link is its `url`; after `login --start` the agent ends its turn so the user sees the code, and runs `login --wait` when they reply; an empty `ask` is not repeated with new wordings, and a name, a title or a conference is looked up with `talks search`; Onboarding step 6 ends the turn after `login --start` too; a moment link adds `t` with `&` or `?` depending on the `url`.

@@ -27,7 +27,14 @@ async function cli(base, args, json = true) {
 
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [executable, ...(json ? ['--json'] : []), ...args], {
-      env: { ...process.env, GIFTSOFPROMETHEUS_URL: base, XDG_CONFIG_HOME: config, GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1', GIFTSOFPROMETHEUS_NO_BROWSER: '1' },
+      env: {
+        ...process.env,
+        GIFTSOFPROMETHEUS_URL: base,
+        XDG_CONFIG_HOME: config,
+        GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
+        GIFTSOFPROMETHEUS_NO_BROWSER: '1',
+        GOP_OUTPUT: 'text',
+      },
       timeout: 10000,
     })
 
