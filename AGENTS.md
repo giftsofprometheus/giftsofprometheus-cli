@@ -16,6 +16,7 @@ Instructions for AI coding agents working in this repository.
 - `.claude-plugin/marketplace.json`: the Claude Code plugin marketplace entry for the skill.
 - `server.json`: the listing of the remote MCP server `com.giftsofprometheus/talks` in the official MCP Registry. It is not part of the npm package. To change the listing, edit it, raise `version`, then `mcp-publisher login dns --domain giftsofprometheus.com --private-key "$(security find-generic-password -s mcp-registry-dns-key -w)"` and `mcp-publisher publish`. The key is in the owner's macOS Keychain; its public part is the `v=MCPv1` TXT record on the apex of giftsofprometheus.com (zone in `infra-dns`).
 - `tests/`: `node --test` suites that run the built CLI against a local fake server. Tests never call the real service.
+- `tests/golden.test.mjs`: the output of every command (stdout, stderr, exit code, the requests it sent) in JSON and in text against one fake service, compared with `tests/golden/snapshots.json`. A command of the manifest without a case fails it. A change that is meant to change output updates the snapshots with `GOLDEN_UPDATE=1 node --test tests/golden.test.mjs` after `pnpm build`, and the diff of the snapshots is reviewed as part of the change; a refactoring leaves them as they are.
 - `tools/typescript-quality/`: the local Oxlint rule plugin and its self-test, copied from the main giftsofprometheus repository. Keep it in sync with that copy when the rules change.
 
 ## Commands
