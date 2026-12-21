@@ -16,6 +16,8 @@ import { test } from 'node:test'
 
 const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
 
+const repository = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '')
+
 const snapshotsFile = fileURLToPath(new URL('./golden/snapshots.json', import.meta.url))
 
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
@@ -82,9 +84,21 @@ const deckCard = (id, slug, title) => ({
   url: `${SITE}/talks/${slug}`,
 })
 
+/** What a guest may call; everything else under the knowledge and account APIs needs the session */
+const OPEN_ROUTES = [
+  /^GET \/api\/knowledge\/talks(\/[^/]+(\/similar)?)?$/,
+  /^GET \/api\/knowledge\/topics$/,
+  /^POST \/api\/knowledge\/(onboarding\/deck|onboarding\/preview|feedback|telemetry)$/,
+  /^POST \/api\/auth\/device\//,
+]
+
 /** The fake service: an answer for every route the commands call, keyed by method and path */
-function answer(method, path, query, body) {
+function answer(method, path, query, body, headers) {
   const route = `${method} ${path}`
+  const signedIn = ['Bearer secret', 'Bearer new-token'].includes(headers.authorization)
+
+  if (!signedIn && !OPEN_ROUTES.some(open => open.test(route)))
+    return [401, { error: 'Sign in required', code: 'login_required', nextStep: 'Run giftsofprometheus login' }]
 
   if (route === 'GET /api/account/me') return [200, { email: 'a@example.com', name: 'Ann' }]
 
@@ -144,7 +158,7 @@ function answer(method, path, query, body) {
   if (route === 'POST /api/knowledge/talks/harness-engineering/content') {
     const head = { slug: 'harness-engineering', title: first.title, speakers, chapters, url: first.url }
 
-    if (query.get('outline')) return [200, { ...head, transcriptSegments: 120 }]
+    if (query.get('part') === 'outline') return [200, { ...head, transcriptSegments: 120 }]
 
     if (query.get('paragraphs'))
       return [
@@ -354,9 +368,10 @@ function normalize(text, context) {
   return (
     text
       .replaceAll(context.base, '<service>')
-      .replaceAll(context.home, '<home>')
+      .replaceAll(repository, '<repo>')
       .replaceAll(context.work, '<work>')
       .replaceAll(context.config, '<config>')
+      .replaceAll(context.home, '<home>')
       .replaceAll(version, '<version>')
       .replace(/\d+(\.\d+)? ?ms\b/g, '<ms>')
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, time => (Math.abs(Date.parse(time) - Date.now()) < RUNTIME_WINDOW_MS ? '<now>' : time))
@@ -381,8 +396,15 @@ async function startService() {
         body = text
       }
 
-      requests.push(`${request.method} ${url.pathname}${url.search}`)
-      const [status, value] = answer(request.method, url.pathname, url.searchParams, body)
+      // What the CLI sends, not only where: the body and whether it signs the request and names itself
+      requests.push({
+        route: `${request.method} ${url.pathname}${url.search}`,
+        ...(body === undefined ? {} : { body }),
+        authorization: request.headers.authorization ?? null,
+        client: request.headers['user-agent']?.replace(/\/[^ ]+/, '/<version>') ?? null,
+        ...Object.fromEntries(Object.entries(request.headers).filter(([name]) => name.startsWith('x-'))),
+      })
+      const [status, value] = answer(request.method, url.pathname, url.searchParams, body, request.headers)
       response.statusCode = status
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify(value))
@@ -408,7 +430,7 @@ function run(args, { env, cwd, stdin }) {
 }
 
 /** Runs a case in a fresh home: its own config, skill folders and working folder, so no state leaks between cases */
-async function runCase(item, mode, base) {
+async function runCase(item, mode, base, requests) {
   const home = await mkdtemp(join(tmpdir(), 'gop-golden-home-'))
   const config = join(home, '.config')
   const work = join(home, 'work')
@@ -435,21 +457,33 @@ async function runCase(item, mode, base) {
   const options = { env, cwd: work, stdin: item.stdin }
 
   try {
-    if (item.after) await run(['--json', ...item.after], options)
+    // A setup step must succeed, and its requests are not the case's
+    if (item.after) {
+      const setup = await run(['--json', ...item.after], options)
+
+      assert.equal(setup.code, 0, `setup of ${item.name}: ${setup.stdout}${setup.stderr}`)
+    }
+
+    requests.length = 0
     const result = await run([`--${mode}`, ...item.args], options)
     const context = { base, home, work, config }
 
-    return { code: result.code, stdout: normalize(result.stdout, context), stderr: normalize(result.stderr, context) }
+    return {
+      code: result.code,
+      stdout: normalize(result.stdout, context),
+      stderr: normalize(result.stderr, context),
+      requests: JSON.parse(normalize(JSON.stringify(requests), context)),
+    }
   } finally {
     await rm(home, { recursive: true, force: true })
   }
 }
 
-test('every command prints what the snapshots hold', async () => {
+test('every command prints and sends what the snapshots hold', async t => {
   const { server, requests, base } = await startService()
 
   try {
-    const manifest = JSON.parse((await runCase({ name: 'manifest', args: ['commands'] }, 'json', base)).stdout)
+    const manifest = JSON.parse((await runCase({ name: 'manifest', args: ['commands'] }, 'json', base, requests)).stdout)
     const names = manifest.commands.map(command => command.name)
     const commandOf = args => names.filter(name => `${args.join(' ')} `.startsWith(`${name} `)).sort((a, b) => b.length - a.length)[0]
     const covered = new Set(CASES.map(item => commandOf(item.args)))
@@ -459,26 +493,23 @@ test('every command prints what the snapshots hold', async () => {
     const actual = {}
 
     for (const item of CASES)
-      for (const mode of ['json', 'text']) {
-        requests.length = 0
-        const result = await runCase(item, mode, base)
-        actual[`${item.name} --${mode}`] = { ...result, requests: [...requests] }
-      }
+      for (const mode of ['json', 'text']) actual[`${item.name} --${mode}`] = await runCase(item, mode, base, requests)
 
-    if (process.env.GOLDEN_UPDATE === '1' || !existsSync(snapshotsFile)) {
+    if (process.env.GOLDEN_UPDATE === '1') {
       await mkdir(fileURLToPath(new URL('./golden/', import.meta.url)), { recursive: true })
       await writeFile(snapshotsFile, `${JSON.stringify(actual, null, 2)}\n`)
 
-      if (process.env.GOLDEN_UPDATE !== '1') assert.fail('tests/golden/snapshots.json was missing and is written now: read it and commit it')
-
       return
     }
+
+    assert.ok(existsSync(snapshotsFile), 'tests/golden/snapshots.json is missing: GOLDEN_UPDATE=1 writes it')
 
     const expected = JSON.parse(await readFile(snapshotsFile, 'utf8'))
 
     assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort(), 'the cases differ from the snapshots')
 
-    for (const key of Object.keys(expected)) assert.deepEqual(actual[key], expected[key], key)
+    // One subtest per case, so a failure names every case that changed, not only the first
+    for (const key of Object.keys(expected)) await t.test(key, () => assert.deepEqual(actual[key], expected[key]))
   } finally {
     server.close()
   }
