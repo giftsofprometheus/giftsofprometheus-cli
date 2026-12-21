@@ -492,8 +492,7 @@ test('every command prints and sends what the snapshots hold', async t => {
 
     const actual = {}
 
-    for (const item of CASES)
-      for (const mode of ['json', 'text']) actual[`${item.name} --${mode}`] = await runCase(item, mode, base, requests)
+    for (const item of CASES) for (const mode of ['json', 'text']) actual[`${item.name} --${mode}`] = await runCase(item, mode, base, requests)
 
     if (process.env.GOLDEN_UPDATE === '1') {
       await mkdir(fileURLToPath(new URL('./golden/', import.meta.url)), { recursive: true })
