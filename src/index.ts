@@ -11,7 +11,7 @@ import { mergeSkill, newerVersion, personalDescription, skillDescription, skillH
 import * as text from './render.js'
 import { printable } from './render.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
-import { listShape } from './agent-view.js'
+import { agentView, listShape } from './agent-view.js'
 import { EXIT } from './exit.js'
 import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { detectAgent, OUTPUT_MODES } from './output.js'
@@ -1056,7 +1056,8 @@ program
 
         return { data: withSearchFacts(result, seen), results: found.success ? found.data.items.length : undefined }
       },
-      view(text.passagesSchema, value => text.passages(context, value))
+      view(text.passagesSchema, value => text.passages(context, value)),
+      { view: agentView }
     )
   )
 
@@ -1224,7 +1225,8 @@ withFilters(
     }),
     view(text.pageSchema, (value, options: CatalogFilters) =>
       text.talkPage(context, value, page => ['talks list', filterFlags(options), `--page ${page}`].filter(Boolean).join(' '), 'No talks on this page.')
-    )
+    ),
+    { view: agentView }
   )
 )
 
@@ -1279,7 +1281,8 @@ withFilters(
         `Nothing found. Search the transcripts instead: ${cmd()} ask -- ${shellQuote(query)}`,
         shorter => ['talks search', filterFlags(options), '--', shellQuote(shorter)].filter(Boolean).join(' ')
       )
-    )
+    ),
+    { view: agentView }
   )
 )
 
@@ -1368,7 +1371,8 @@ talks
           data: keepRaw(talk, video.success && video.data.url && video.data.availability !== 'unavailable' ? { ...talk, videoUrl: video.data.url } : talk),
         }
       },
-      view(text.talkSchema, value => text.talkDetails(context, value))
+      view(text.talkSchema, value => text.talkDetails(context, value)),
+      { view: agentView }
     )
   )
 
@@ -1434,7 +1438,8 @@ talks
 
         return { data: result, unchecked: parsed?.success === false }
       },
-      (value, _, options: { outline?: boolean }) => view(options.outline ? text.outlineSchema : text.contentSchema, text.transcript)(value)
+      (value, _, options: { outline?: boolean }) => view(options.outline ? text.outlineSchema : text.contentSchema, text.transcript)(value),
+      { view: agentView }
     )
   )
 
@@ -1457,7 +1462,8 @@ talks
 
         return { data: result }
       },
-      view(text.listSchema, value => text.talkList(context, value, 'No similar talks yet.'))
+      view(text.listSchema, value => text.talkList(context, value, 'No similar talks yet.')),
+      { view: agentView }
     )
   )
 
@@ -1500,7 +1506,8 @@ favorites
           page => `favorites list --page ${page} --limit ${shellQuote(o.limit)}`,
           `No favorites yet. Save a talk with: ${cmd()} favorites add <slug>`
         )
-      )
+      ),
+      { view: agentView }
     )
   )
 
@@ -2218,7 +2225,8 @@ program
   .action(
     run(
       async () => ({ data: await request('/api/knowledge/feed') }),
-      view(text.listSchema, value => text.talkList(context, value, `No recommendations yet. Build a profile with: ${cmd()} onboarding topics`))
+      view(text.listSchema, value => text.talkList(context, value, `No recommendations yet. Build a profile with: ${cmd()} onboarding topics`)),
+      { view: agentView }
     )
   )
 
@@ -2490,7 +2498,7 @@ program
   .command('request')
   .description('Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile')
   .argument('<path>')
-  .action(run(async (path: string) => ({ data: await request(path), asServed: true })))
+  .action(run(async (path: string) => ({ data: await request(path) })))
 
 const skill = program
   .command('skill')
