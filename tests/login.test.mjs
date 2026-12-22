@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { machine, sleep } from './support/machine.mjs'
+import { machine, until } from './support/machine.mjs'
 
 /** Codes numbered in the order they are issued; `polls` answers each poll of the token */
 function codes(polls) {
@@ -22,7 +22,9 @@ function codes(polls) {
   }
 }
 
-test('a person is shown the code of an earlier run while it lives; the browser opens for a new code only', { skip: process.platform !== 'linux' }, async () => {
+const noFakeBrowser = process.platform === 'linux' ? false : 'the fake browser stands in for xdg-open, which the CLI starts on Linux only'
+
+test('a person is shown the code of an earlier run while it lives; the browser opens for a new code only', { skip: noFakeBrowser }, async () => {
   let answer = 'authorization_pending'
   const pc = await machine(codes(() => answer))
   const bin = join(pc.home, 'bin')
@@ -36,17 +38,19 @@ test('a person is shown the code of an earlier run while it lives; the browser o
 
     child.stderr.on('data', chunk => (text += chunk))
 
-    while (!text.includes('Waiting')) await sleep(20)
+    await until(() => text.includes('Waiting'), 'it waited for the confirmation', child)
     child.kill('SIGINT')
     assert.equal((await end).code, 130)
 
     return text.match(/confirm the code (\S+)/)[1]
   }
 
-  const links = async () => {
-    await sleep(200)
+  /** The links the browser was opened with, once there are `count` of them: the CLI does not wait for the browser */
+  const links = async count => {
+    const read = async () => (await readFile(opened, 'utf8').catch(() => '')).split('\n').filter(Boolean)
+    await until(async () => (await read()).length >= count, `the browser was opened ${count} times`)
 
-    return (await readFile(opened, 'utf8')).trim().split('\n')
+    return read()
   }
 
   try {
@@ -56,13 +60,13 @@ test('a person is shown the code of an earlier run while it lives; the browser o
 
     assert.equal(await shown(), 'CODE-0001')
     assert.equal(await shown(), 'CODE-0001')
-    assert.deepEqual(await links(), [`${pc.base}/device?user_code=CODE-0001`])
+    assert.deepEqual(await links(1), [`${pc.base}/device?user_code=CODE-0001`])
 
     // Less than a minute of life left: no time to confirm it
     await pc.save('login.json', { ...(await pc.saved('login.json')), deadline: Date.now() + 30_000 })
     assert.equal(await shown(), 'CODE-0002')
     assert.deepEqual(
-      await links(),
+      await links(2),
       ['CODE-0001', 'CODE-0002'].map(code => `${pc.base}/device?user_code=${code}`)
     )
 

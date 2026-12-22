@@ -440,7 +440,7 @@ const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
 
 /**
  * After an empty `ask`: the search already matched the meaning of every formulation, so new wordings of the same question
- * find nothing either. Agents repeated it dozens of times without this
+ * find nothing either
  */
 const emptyAskHint = () =>
   `Next: no transcript passage matches. Do not repeat the search with new wordings of the same question. For a name, a title or a conference use ${cmd()} talks search, as passages may miss them. Otherwise tell the user the catalog has no talk on it, and offer to send the topic to the editor (${cmd()} suggest -- '<the request in the user words>'); send only the text the user agreed to.`

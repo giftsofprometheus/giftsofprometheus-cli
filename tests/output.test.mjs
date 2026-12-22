@@ -134,6 +134,8 @@ test('a person at a terminal is decided apart from the output mode', () => {
 
 const hasScript = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
 
+const noScript = hasScript ? false : 'a terminal for the CLI comes from script(1) of util-linux, on Linux only'
+
 // `script` gives the CLI a terminal on stdin, stdout and stderr, as an agent that runs commands in a PTY does
 async function inTerminal(base, args, env) {
   const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-output-'))
@@ -160,7 +162,7 @@ async function inTerminal(base, args, env) {
   })
 }
 
-test('an agent in a terminal that asked for text gets no browser sign-in on 401', { skip: !hasScript }, async () => {
+test('an agent in a terminal that asked for text gets no browser sign-in on 401', { skip: noScript }, async () => {
   const paths = []
 
   const server = createServer((request, response) => {

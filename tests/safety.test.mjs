@@ -206,7 +206,9 @@ test('--dry-run sends nothing that changes data, --confirm guards deletion and p
 
 const hasScript = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
 
-test('- refuses a terminal on stdin at once instead of waiting for input', { skip: !hasScript }, async () => {
+const noScript = hasScript ? false : 'a terminal for the CLI comes from script(1) of util-linux, on Linux only'
+
+test('- refuses a terminal on stdin at once instead of waiting for input', { skip: noScript }, async () => {
   const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-safety-'))
 
   const result = await new Promise((resolve, reject) => {
