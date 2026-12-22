@@ -1,7 +1,7 @@
 // What a person at a terminal gets: the sign-in in the middle of a command, colour, and exits that wait for a person
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hasTerminal, machine } from './support/machine.mjs'
+import { machine, noTerminal } from './support/machine.mjs'
 
 const talk = { id: 1, slug: 'one', title: 'One' }
 
@@ -25,7 +25,7 @@ function device(outcome = 'ok', expiresIn = 900) {
   }
 }
 
-test('a 401 takes a person through the sign-in and runs the whole command again', { skip: !hasTerminal }, async () => {
+test('a 401 takes a person through the sign-in and runs the whole command again', { skip: noTerminal }, async () => {
   const flow = device()
 
   const pc = await machine(request => {
@@ -71,7 +71,7 @@ test('a 401 takes a person through the sign-in and runs the whole command again'
   }
 })
 
-test('--raw after a sign-in prints the answer of the second run as it came', { skip: !hasTerminal }, async () => {
+test('--raw after a sign-in prints the answer of the second run as it came', { skip: noTerminal }, async () => {
   const flow = device()
   const pc = await machine(request => flow(request) ?? (signedIn(request) ? { body: '{ "email":"a@example.com" }' } : refused))
 
@@ -84,7 +84,7 @@ test('--raw after a sign-in prints the answer of the second run as it came', { s
   }
 })
 
-test('a sign-in that does not help ends the command: refused again, declined, expired', { skip: !hasTerminal }, async () => {
+test('a sign-in that does not help ends the command: refused again, declined, expired', { skip: noTerminal }, async () => {
   const cases = [
     {
       flow: device(),
@@ -137,7 +137,7 @@ test('a sign-in that does not help ends the command: refused again, declined, ex
   )
 })
 
-test('login at a terminal waits in one run', { skip: !hasTerminal }, async () => {
+test('login at a terminal waits in one run', { skip: noTerminal }, async () => {
   const pc = await machine(device())
 
   try {
@@ -152,7 +152,7 @@ test('login at a terminal waits in one run', { skip: !hasTerminal }, async () =>
   }
 })
 
-test('colour is for a terminal only; JSON there escapes the control characters a pipe gets', { skip: !hasTerminal }, async () => {
+test('colour is for a terminal only; JSON there escapes the control characters a pipe gets', { skip: noTerminal }, async () => {
   const pc = await machine(() => ({ body: { ...talk, title: 'One\u009b31m' } }), { signedIn: true })
   // oxlint-disable-next-line no-control-regex -- the test looks for the escape character of colours
   const colour = /\u001b\[/

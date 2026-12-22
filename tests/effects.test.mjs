@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { access, mkdir, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { machine, sleep } from './support/machine.mjs'
+import { machine, until } from './support/machine.mjs'
 
 const REC_ID = '00000000-0000-4000-8000-000000000001'
 
@@ -135,7 +135,7 @@ test('Ctrl-C releases the lock of the run, and an old lock is taken over', async
     const child = pc.start(['--json', 'login', '--start'])
     const end = pc.ended(child)
 
-    while (!pc.requests.length) await sleep(20)
+    await until(() => pc.requests.length, 'its first request', child)
     await access(lock)
     child.kill('SIGINT')
     assert.deepEqual(await end, { code: 130, stdout: '', stderr: '' })

@@ -1,4 +1,5 @@
 // A fake service and a machine of its own for one test: a fresh HOME, so nothing of the real one is read or written
+import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -10,7 +11,29 @@ const executable = fileURLToPath(new URL('../../dist/index.js', import.meta.url)
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-export const hasTerminal = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
+const hasTerminal = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
+
+/** The `skip` of a test that needs a terminal: false where `script` gives one, else the reason */
+export const noTerminal = hasTerminal ? false : 'a terminal for the CLI comes from script(1) of util-linux, on Linux only'
+
+/** Waits until `ready()` holds; fails with the stderr of `child` when it ends before that, or after ten seconds */
+export async function until(ready, what, child) {
+  const limit = Date.now() + 10_000
+  let stderr = ''
+  let ended = false
+
+  child?.stderr.on('data', chunk => (stderr += chunk))
+  child?.on('close', () => (ended = true))
+
+  while (!(await ready())) {
+    if (ended || Date.now() > limit) {
+      child?.kill()
+      assert.fail(`${ended ? 'The CLI ended' : 'Ten seconds passed'} before ${what}. Its stderr: ${stderr || 'empty'}`)
+    }
+
+    await sleep(20)
+  }
+}
 
 const quoted = word => `'${word.replaceAll("'", `'\\''`)}'`
 

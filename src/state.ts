@@ -36,7 +36,7 @@ export const clientFile = join(directory, 'client.json')
 export const guestListsFile = join(directory, 'guest-lists.json')
 
 // Recent searches of this machine (kind and normalised query only, 30 minutes, at most 50), so a repeated search or a run
-// of fruitless ones gets a hint to stop: agents re-ran the same queries dozens of times
+// of fruitless ones gets a hint to stop
 export const searchesFile = join(directory, 'searches.json')
 
 // The copy `skill personalize` last wrote, for the X-Skill-Tail header: it may sit outside the agent folders (a plugin
