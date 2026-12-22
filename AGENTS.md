@@ -10,6 +10,8 @@ Instructions for AI coding agents working in this repository.
 - `src/package.ts`: this copy of the CLI: its version, how it was installed, the launcher and the quoting of the commands a hint names.
 - `src/transport.ts`: one call of the service (`send`): the allowed paths, what is repeated, the time limits, the error classes, and the body kept for `--raw`. It knows neither the session nor the output: the caller gives the token and the client headers, and the count of unread inbox messages comes back with the answer. `request()` in `src/index.ts` is the call a command makes: it adds those and turns the count into a hint.
 - `src/state.ts`: the config folder: paths of its files, reading and writing them, the session, `withLock` and `changePending`.
+- `src/login.ts`: the sign-in through the browser (`createLogin`): one code at a time, kept while it lives, the polls of its confirmation, and the session they give.
+- `src/skill-install.ts`: the skill on this machine: its copies in the agent folders, `skill update`, `skill personalize`, the `X-Skill-Tail` header, and the daily check for a newer version.
 - `src/output.ts`: the output mode (JSON or text) and the agent detection.
 - `src/telemetry.ts`: the usage report of a run: the opt-out, the walk of the arguments over the commander tree, the target URL, the detached start of `src/telemetry-send.ts`, which reads the session and the installation id itself and sends the report once within 3 seconds. `src/installation.ts` creates the installation id for both.
 - `src/exit.ts`: the exit codes and the table of error codes that gives them.

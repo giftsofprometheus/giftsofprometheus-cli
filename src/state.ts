@@ -215,3 +215,9 @@ export async function changePending<T extends { base: string }>(file: string, sc
     if (!(e instanceof DeadlineReached)) throw e
   })
 }
+
+/** A new account starts unasked and without searches: the answer and the recent searches of the previous one are dropped on login and logout */
+export async function forgetReading() {
+  await unlink(consentFile).catch(() => {})
+  await unlink(searchesFile).catch(() => {})
+}
