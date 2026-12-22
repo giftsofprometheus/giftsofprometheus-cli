@@ -1,5 +1,29 @@
 // Text a person reads in a terminal. With --json the CLI prints the service's JSON instead; that output is the agents' contract
 import { z } from 'zod'
+import {
+  type Entity,
+  type InboxMessage,
+  type Subscribed,
+  type talkSchema,
+  type pageSchema,
+  type listSchema,
+  type contentSchema,
+  type outlineSchema,
+  type passagesSchema,
+  type topicSchema,
+  type topicsSchema,
+  type profileSchema,
+  type accountSchema,
+  type shareSchema,
+  type shareListSchema,
+  type sharePageSchema,
+  type inboxSchema,
+  type subscriptionSchema,
+  type mailingsSchema,
+  type mailingSetSchema,
+  type telegramSchema,
+  type suggestedSchema,
+} from './contracts.js'
 import { detectAgent } from './output.js'
 
 // Server text reaches a terminal: remove control characters so a response cannot inject ANSI or OSC escape sequences
@@ -43,23 +67,6 @@ const days = (seconds: number) => {
   return n >= 1 ? `${n} day${n === 1 ? '' : 's'}` : `${Math.max(1, Math.round(seconds / 3600))} h`
 }
 
-const speaker = z.object({ name: z.string(), organization: z.string().nullish(), jobTitle: z.string().nullish() })
-
-export const talkSchema = z.object({
-  slug: z.string(),
-  title: z.string(),
-  description: z.string().nullish(),
-  speakers: z.array(speaker).default([]),
-  topics: z.array(z.object({ title: z.string() })).default([]),
-  event: z.object({ name: z.string() }).nullish(),
-  durationMs: z.number().nullish(),
-  publication: z.object({ url: z.string().nullish(), availability: z.string().optional() }).nullish(),
-  reason: z.string().nullish(),
-  bookmarked: z.boolean().nullish(),
-  // The site page of the talk from the service, with the recId of the list when it has one; an older service sends none
-  url: z.string().nullish(),
-})
-
 type Talk = z.infer<typeof talkSchema>
 
 type Context = { launcher: string; base: string }
@@ -91,24 +98,12 @@ function card(context: Context, talk: Talk, n: number) {
 
 const cards = (context: Context, items: Talk[]) => items.map((talk, i) => card(context, talk, i + 1)).join('\n\n')
 
-const recId = z.uuid().optional()
-
 /** A list with a recId attributes what the user opens or saves from it to that list */
 const opened = (context: Context, id: string | undefined) =>
   id ? [`open one: ${context.launcher} talks content <slug> --rec-id ${id}`, `save one: ${context.launcher} favorites add <slug> --rec-id ${id}`] : []
 
-const entity = z.object({
-  slug: z.string(),
-  name: z.string(),
-  talks: z.number(),
-  url: z.string(),
-  // A conference without talks: its start; a speaker without talks: the conference of the calendar they speak at
-  date: z.string().nullish(),
-  event: z.string().nullish(),
-})
-
 /** What a match has: its talks, or the conference a speaker speaks at, or the date of a conference */
-function matchMeta(hit: z.infer<typeof entity>) {
+function matchMeta(hit: Entity) {
   if (hit.talks) return `· ${hit.talks} talk${hit.talks === 1 ? '' : 's'}`
 
   if (hit.event) return `· speaker at ${printable(hit.event)}`
@@ -120,21 +115,6 @@ function matchMeta(hit: z.infer<typeof entity>) {
   return Date.parse(hit.date) < Date.now() ? `· took place ${day}, no talks yet` : `· ${day}`
 }
 
-const entities = z.array(entity).default([])
-
-/** Organizers, conferences, speakers and topics whose names a search named (page 1 of `talks search`) */
-const matchesSchema = z.object({ organizers: entities, events: entities, speakers: entities, topics: entities })
-
-export const pageSchema = z.object({
-  items: z.array(talkSchema),
-  page: z.number(),
-  totalPages: z.number(),
-  total: z.number().optional(),
-  recId,
-  matches: matchesSchema.optional(),
-  alternatives: z.array(z.object({ q: z.string(), total: z.number() })).optional(),
-})
-
 /** Kinds of a match: heading and the `talks list` option that lists its talks (a speaker has a page only) */
 const MATCH_KINDS = [
   ['organizers', 'Organizers', 'organizer'],
@@ -143,7 +123,7 @@ const MATCH_KINDS = [
   ['topics', 'Topics', 'topic'],
 ] as const
 
-function matchLines(context: Context, matches: z.infer<typeof matchesSchema> | undefined) {
+function matchLines(context: Context, matches: z.infer<typeof pageSchema>['matches']) {
   const groups = MATCH_KINDS.flatMap(([kind, heading, option]) => {
     const hits = matches?.[kind] ?? []
 
@@ -191,8 +171,6 @@ export function talkPage(context: Context, value: z.infer<typeof pageSchema>, ne
   ].join('\n')
 }
 
-export const listSchema = z.object({ items: z.array(talkSchema), recId })
-
 export function talkList(context: Context, value: z.infer<typeof listSchema>, empty: string) {
   return value.items.length ? [cards(context, value.items), '', ...opened(context, value.recId).map(dim)].join('\n').trimEnd() : empty
 }
@@ -217,14 +195,6 @@ export function talkDetails(context: Context, talk: Talk) {
   return lines.join('\n')
 }
 
-const chapter = z.object({ title: z.string(), startMs: z.number() })
-
-const contentBase = z.object({ title: z.string(), speakers: z.array(speaker).default([]), chapters: z.array(chapter).default([]) })
-
-export const contentSchema = contentBase.extend({ transcript: z.array(z.object({ startMs: z.number(), text: z.string() })) })
-
-export const outlineSchema = contentBase.extend({ transcriptSegments: z.number() })
-
 /** Transcript lines with a heading where each chapter starts; an outline lists the chapters only */
 export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof outlineSchema>) {
   const lines = [bold(printable(value.title))]
@@ -243,7 +213,7 @@ export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof
   let next = 0
 
   for (const segment of value.transcript) {
-    let heading: z.infer<typeof chapter> | undefined
+    let heading: (typeof chapters)[number] | undefined
 
     while (next < chapters.length && (chapters[next]?.startMs ?? Infinity) <= segment.startMs) heading = chapters[next++]
 
@@ -255,16 +225,6 @@ export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof
 
   return lines.join('\n')
 }
-
-export const passagesSchema = z.object({
-  recId,
-  items: z.array(
-    z.object({
-      talk: talkSchema,
-      passages: z.array(z.object({ startMs: z.number(), chapter: z.string().nullish(), text: z.string(), url: z.string() })),
-    })
-  ),
-})
 
 export function passages(context: Context, value: z.infer<typeof passagesSchema>) {
   if (!value.items.length) return 'No passages found.'
@@ -288,10 +248,6 @@ export function passages(context: Context, value: z.infer<typeof passagesSchema>
     .join('\n\n')
 }
 
-const topicSchema = z.object({ slug: z.string(), title: z.string(), section: z.string().nullable() })
-
-export const topicsSchema = z.object({ topics: z.array(topicSchema) })
-
 /** Sections first, each followed by its subtopics */
 export function topicTree(value: z.infer<typeof topicsSchema>) {
   const sections = value.topics.filter(t => !t.section)
@@ -310,13 +266,6 @@ export function topicTree(value: z.infer<typeof topicsSchema>) {
 
   return lines.join('\n').trimEnd()
 }
-
-export const profileSchema = z.object({
-  interests: z.array(z.object({ topic: z.string().optional(), level: z.enum(['high', 'interested', 'not_interested']) })),
-  inferredInterests: z.array(z.object({ topic: z.string(), basis: z.object({ talks: z.number(), episodes: z.number() }) })).default([]),
-  queryText: z.string(),
-  topics: z.array(topicSchema).default([]),
-})
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
@@ -427,8 +376,6 @@ export const signedInSchema = z.object({ signedIn: z.literal(true), expiresIn: z
 export function signedIn(value: z.infer<typeof signedInSchema>) {
   return `Signed in.${value.expiresIn ? ` The session lasts ${days(value.expiresIn)}.` : ''}`
 }
-
-export const accountSchema = z.object({ email: z.string() })
 
 export const account = (value: z.infer<typeof accountSchema>) => `Signed in as ${bold(printable(value.email))}`
 
@@ -561,23 +508,6 @@ export function personalize(value: z.infer<typeof personalizeSchema>) {
   return result + offer
 }
 
-const shareWarningSchema = z.object({ kind: z.string(), excerpt: z.string() })
-
-export const shareSchema = z.object({
-  id: z.string(),
-  url: z.string(),
-  status: z.string(),
-  visibility: z.string(),
-  hasPassword: z.boolean(),
-  title: z.string(),
-  talks: z.number(),
-  warnings: z.array(shareWarningSchema),
-  updatedAt: z.string(),
-  expiresAt: z.string().optional(),
-})
-
-export const shareListSchema = z.object({ items: z.array(shareSchema) })
-
 const WARNING_KINDS = new Map([
   ['email', 'email'],
   ['internal_host', 'internal host'],
@@ -613,8 +543,6 @@ export function share(value: z.infer<typeof shareSchema>) {
   return lines.join('\n')
 }
 
-export const sharePageSchema = shareSchema.extend({ question: z.string(), markdown: z.string() })
-
 /** One page with its question and Markdown, as `share update` takes them back */
 export function sharePage(value: z.infer<typeof sharePageSchema>) {
   return [share(value), '', `${bold('Question:')} ${printable(value.question)}`, '', printableLines(value.markdown)].join('\n')
@@ -631,27 +559,9 @@ export function shareList(value: z.infer<typeof shareListSchema>, empty: string)
     .join('\n')
 }
 
-const inboxMessageSchema = z.object({
-  id: z.string(),
-  mailing: z.enum(['digest', 'updates']),
-  title: z.string(),
-  body: z.string(),
-  sentAt: z.string(),
-})
-
-const subscribedSchema = z.object({ digest: z.boolean(), updates: z.boolean() })
-
-export const inboxSchema = z.object({
-  note: z.string(),
-  subscribed: subscribedSchema,
-  messages: z.array(inboxMessageSchema),
-  remaining: z.number(),
-  recent: z.array(inboxMessageSchema).default([]),
-})
-
 const mailingNames = { digest: 'Weekly letter', updates: 'Project news' } as const
 
-const inboxMessage = (message: z.infer<typeof inboxMessageSchema>) =>
+const inboxMessage = (message: InboxMessage) =>
   [
     `${bold(printable(message.title))} ${dim(`— ${mailingNames[message.mailing]}, ${printable(message.sentAt.slice(0, 10))}`)}`,
     printableLines(message.body),
@@ -671,17 +581,8 @@ export function inbox(value: z.infer<typeof inboxSchema>) {
   return lines.join('\n').trimEnd()
 }
 
-export const subscriptionSchema = z.object({ subscribed: subscribedSchema })
-
 export const subscription = (value: z.infer<typeof subscriptionSchema>) =>
   `Agent inbox: project news ${value.subscribed.updates ? 'on' : 'off'}, weekly letter ${value.subscribed.digest ? 'on' : 'off'}.`
-
-export const telegramSchema = z.object({
-  linked: z.object({ username: z.string().nullable(), mailings: subscribedSchema }).nullable(),
-  link: z.object({ url: z.string(), expiresAt: z.string() }).nullable(),
-})
-
-export const suggestedSchema = z.object({ id: z.number() })
 
 export function suggested(value: z.infer<typeof suggestedSchema>) {
   return `Sent to the editor (request ${value.id}). The editor reads every request personally; an answer, if any, comes by email.`
@@ -699,13 +600,7 @@ export function telegram(value: z.infer<typeof telegramSchema>) {
   return `Open this link in Telegram and press Start (it works once, for 15 minutes):\n${printable(value.link.url)}\nLinking turns on project news and the weekly letter in Telegram.`
 }
 
-const onOff = (switches: z.infer<typeof subscribedSchema>) => `weekly letter ${switches.digest ? 'on' : 'off'}, project news ${switches.updates ? 'on' : 'off'}`
-
-export const mailingsSchema = z.object({
-  email: subscribedSchema,
-  agent: subscribedSchema,
-  telegram: z.union([z.null(), z.object({ linked: z.literal(false) }), z.object({ linked: z.literal(true), mailings: subscribedSchema })]),
-})
+const onOff = (switches: Subscribed) => `weekly letter ${switches.digest ? 'on' : 'off'}, project news ${switches.updates ? 'on' : 'off'}`
 
 /** Every channel of the mailings; Telegram only when the service has it */
 export function mailings(value: z.infer<typeof mailingsSchema>) {
@@ -716,7 +611,5 @@ export function mailings(value: z.infer<typeof mailingsSchema>) {
 
   return lines.join('\n')
 }
-
-export const mailingSetSchema = z.object({ channel: z.enum(['email', 'agent']), subscribed: subscribedSchema })
 
 export const mailingSet = (value: z.infer<typeof mailingSetSchema>) => `${value.channel === 'email' ? 'Email' : 'Agent inbox'}: ${onOff(value.subscribed)}.`

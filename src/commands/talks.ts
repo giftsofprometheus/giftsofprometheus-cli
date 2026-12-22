@@ -4,6 +4,19 @@ import { z } from 'zod'
 import { Argument, type Command } from 'commander'
 import * as text from '../render.js'
 import { agentView } from '../agent-view.js'
+import {
+  contentSchema,
+  listSchema,
+  outlineCount,
+  outlineSchema,
+  pageSchema,
+  paragraphTimes,
+  publicationSchema,
+  searchPage,
+  similarList,
+  talkSchema,
+  transcriptTimes,
+} from '../contracts.js'
 import { type CommandContext, context } from '../context.js'
 import { input, positiveArg, recIdArg, recIdOption } from '../options.js'
 import { shellArg, shellQuote } from '../package.js'
@@ -15,8 +28,6 @@ import { burst, burstHint, rememberSearch, repeatHint, stopSearching, withSearch
 import { stored } from '../state.js'
 import { event, resolveTalk } from '../talk-events.js'
 import { checked, keepRaw, UsageError } from '../transport.js'
-
-const videoShape = z.object({ url: z.string().nullish(), availability: z.string().optional() }).loose()
 
 /** The content query: `part=outline` asks the service for the chapters without the transcript, which it does not count as a read */
 function contentQuery(recId: string | undefined, outline: boolean | undefined, paragraphs?: { from: number; to: number }) {
@@ -49,15 +60,6 @@ function seconds(value: string) {
   return parts.reduce((total, part) => total * 60 + Number(part), 0)
 }
 
-const contentShape = z.object({ transcript: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
-
-// JSON asks the service for paragraphs with a ready link to each start, made of the segments in the range; an older
-// service ignores the request and sends the segments, which are then cut here
-const paragraphsShape = z.object({ paragraphs: z.array(z.object({ startMs: z.number() }).loose()) }).loose()
-
-/** An outline as the service answers `part=outline`: the chapters and the number of segments, no transcript */
-const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
-
 type CatalogFilters = { page: string; topic?: string; event?: string; organizer?: string }
 
 /** Topic, conference and organizer slugs of a listing, as the service and the next-page hint take them */
@@ -74,19 +76,6 @@ const withFilters = (command: Command) =>
     .option('--event <slug>', 'only talks of this conference')
     .option('--organizer <slug>', 'only talks of this organizer: a podcast, a channel or a conference series')
 
-// What a weak search needs from the answer. The service counts the words and says whether the page is weak (`queryWords`,
-// `weak`); an older one sends neither and no `alternatives`, and the hint then estimates the words itself
-const weakPage = z.object({
-  items: z.array(z.unknown()),
-  total: z.number(),
-  page: z.number(),
-  queryWords: z.number().optional(),
-  weak: z.boolean().optional(),
-  alternatives: z.array(z.object({ q: z.string(), total: z.number() })).optional(),
-  // Names of organizers, conferences, speakers or topics that matched: their talks are listed by the filter, not by the words
-  matches: z.record(z.string(), z.array(z.unknown())).optional(),
-})
-
 /** Words of a query split on whitespace and `/ , ; : |`, for an older service only: stopwords are not removed */
 const queryWords = (query: string) => query.split(/[\s/,;:|]+/).filter(Boolean).length
 
@@ -95,7 +84,7 @@ const queryWords = (query: string) => query.split(/[\s/,;:|]+/).filter(Boolean).
  * queries of the same words when the service named them; else how to shorten; then passage search, which a guest's agent
  * offers to the person instead of starting the sign-in itself. Null when the result is not weak.
  */
-function weakSearchHint(launcher: string, query: string, options: CatalogFilters, page: z.infer<typeof weakPage>, signedIn: boolean): string | null {
+function weakSearchHint(launcher: string, query: string, options: CatalogFilters, page: z.infer<typeof searchPage>, signedIn: boolean): string | null {
   const words = page.queryWords ?? queryWords(query)
 
   // An older service answers a page past the last with page 1, so the requested page decides too
@@ -159,7 +148,7 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
           )
         ),
       }),
-      view(text.pageSchema, (value, options: CatalogFilters) =>
+      view(pageSchema, (value, options: CatalogFilters) =>
         text.talkPage(context, value, page => ['talks list', filterFlags(options), `--page ${page}`].filter(Boolean).join(' '), 'No talks on this page.')
       ),
       { view: agentView }
@@ -184,7 +173,7 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
           `/api/knowledge/talks?${[`q=${encodeURIComponent(query)}`, `page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`
         )
 
-        const page = weakPage.safeParse(result)
+        const page = searchPage.safeParse(result)
 
         const useful = page.success && page.data.total > 0 && page.data.weak !== true
         const seen = await rememberSearch('talks', [query, options.page, filterParams(options)].join(' | '), useful)
@@ -207,7 +196,7 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
 
         return { data: withSearchFacts(withNextPage(result), seen), results: page.success ? page.data.total : undefined }
       },
-      view(text.pageSchema, (value, query: string, options: CatalogFilters) =>
+      view(pageSchema, (value, query: string, options: CatalogFilters) =>
         text.talkPage(
           context,
           // Search is public: with an expired session the service answers it as anonymous and accepts that recId only from
@@ -237,14 +226,14 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
               ? `Next: the full transcript — ${cmd()} talks content ${shellArg(String(talk.slug))}`
               : `Next: the full transcript — ${cmd()} talks content ${shellArg(String(talk.slug))} (asks the user to sign in in the browser first). Until then \`description\` is all there is: the site's summary of the talk, not the speakers' words.`
           )
-          const video = videoShape.safeParse(talk.publication)
+          const video = publicationSchema.safeParse(talk.publication)
 
           // The page is the link of the talk; the video goes apart, for a user who asks for it
           return {
             data: keepRaw(talk, video.success && video.data.url && video.data.availability !== 'unavailable' ? { ...talk, videoUrl: video.data.url } : talk),
           }
         },
-        view(text.talkSchema, value => text.talkDetails(context, value)),
+        view(talkSchema, value => text.talkDetails(context, value)),
         { view: agentView }
       )
     )
@@ -282,8 +271,8 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
           const whole = !options.outline && !ranged
           // A service without outlines ignores `part` and sends the transcript; then the outline is cut here as before.
           // Paragraphs come already of the range
-          const served = options.outline ? outlineShape.safeParse(raw) : asParagraphs ? paragraphsShape.safeParse(raw) : null
-          const parsed = whole || served?.success ? null : contentShape.safeParse(raw)
+          const served = options.outline ? outlineCount.safeParse(raw) : asParagraphs ? paragraphTimes.safeParse(raw) : null
+          const parsed = whole || served?.success ? null : transcriptTimes.safeParse(raw)
 
           if (parsed && !parsed.success && jsonMode()) throw parsed.error
 
@@ -311,7 +300,7 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
 
           return { data: result, unchecked: parsed?.success === false }
         },
-        (value, _, options: { outline?: boolean }) => view(options.outline ? text.outlineSchema : text.contentSchema, text.transcript)(value),
+        (value, _, options: { outline?: boolean }) => view(options.outline ? outlineSchema : contentSchema, text.transcript)(value),
         { view: agentView }
       )
     )
@@ -326,16 +315,13 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
           const talk = await resolveTalk(request, id)
 
           // Public; with a session the list gets a recId, and each item's contentUrl carries it
-          const result = checked(
-            z.object({ recId: z.string().optional() }).loose(),
-            await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/similar`)
-          )
+          const result = checked(similarList, await request(`/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/similar`))
 
           if (result.recId) hint(`Next: open one with ${cmd()} talks content <slug> --rec-id ${shellArg(result.recId)}`, null)
 
           return { data: result }
         },
-        view(text.listSchema, value => text.talkList(context, value, 'No similar talks yet.')),
+        view(listSchema, value => text.talkList(context, value, 'No similar talks yet.')),
         { view: agentView }
       )
     )

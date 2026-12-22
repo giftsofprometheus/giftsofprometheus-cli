@@ -6,6 +6,7 @@ import { open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
+import { profileTopics } from './contracts.js'
 import { installed, packageRoot, shellQuote, updateCommand, version } from './package.js'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import { consentFile, readState, saveJson, skillLock, skillState, updateState, withLock } from './state.js'
@@ -259,15 +260,6 @@ const withSkillLock = <T>(work: () => Promise<T>): Promise<T> =>
     waitMs: SKILL_LOCK_WAIT_MS,
     busy: 'Another skill personalize is running; try again in a few seconds',
   })
-
-const profileTopics = z.object({
-  interests: z.array(z.object({ topic: z.string().optional(), level: z.enum(['high', 'interested', 'not_interested']) })),
-  // A service before inferred interests sends none
-  inferredInterests: z.array(z.object({ topic: z.string(), score: z.number() })).default([]),
-  // The service could not compute them this time: the list is empty, but it does not mean «no topics»
-  inferredUnavailable: z.literal(true).optional(),
-  topics: z.array(z.object({ slug: z.string(), title: z.string(), section: z.string().nullable() })),
-})
 
 /** Titles of the user's questionnaire topics, strong interests first, subtopics before whole sections, and of their inferred topics, strongest first */
 async function personalTopics(request: ServiceRequest): Promise<{ explicit: string[]; inferred: string[]; unavailable: boolean }> {

@@ -3,6 +3,7 @@
 import { type Command } from 'commander'
 import * as text from '../render.js'
 import { agentView } from '../agent-view.js'
+import { pageSchema } from '../contracts.js'
 import { type CommandContext, context } from '../context.js'
 import { positiveArg, recIdArg } from '../options.js'
 import { shellQuote } from '../package.js'
@@ -24,7 +25,7 @@ export function register(program: Command, { run, request, hint, cmd }: CommandC
         async (o: { page: string; limit: string }) => ({
           data: withNextPage(await request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`)),
         }),
-        view(text.pageSchema, (value, o: { page: string; limit: string }) =>
+        view(pageSchema, (value, o: { page: string; limit: string }) =>
           text.talkPage(
             context,
             value,

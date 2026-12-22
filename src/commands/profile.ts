@@ -1,8 +1,8 @@
 // profile: the interests and the current task
 
-import { z } from 'zod'
 import { type Command } from 'commander'
 import * as text from '../render.js'
+import { editableProfile, interestLevel, profileSchema } from '../contracts.js'
 import { type CommandContext } from '../context.js'
 import { dryRun, orDryRun } from '../dry-run.js'
 import { collect } from '../options.js'
@@ -11,11 +11,6 @@ import { type ServiceRequest } from '../request.js'
 import { view } from '../run.js'
 import { UsageError } from '../transport.js'
 
-const levels = z.enum(['high', 'interested', 'not_interested'])
-
-// The service omits the slug of a deleted topic; such interests are dropped on update
-const currentProfile = z.object({ interests: z.array(z.object({ topic: z.string().optional(), level: levels })), queryText: z.string() })
-
 type ProfileOptions = { interest: string[]; removeInterest: string[]; queryText?: string }
 
 // Flags only, no file input: an agent steered by untrusted text cannot be made to upload a local file
@@ -23,14 +18,15 @@ async function updateProfile(request: ServiceRequest, o: ProfileOptions & { dryR
   // A bad level exits 2 before the profile is read, so a guest is not sent to sign in for a call that would fail anyway
   const changes = o.interest.map(entry => {
     const [topic, level, ...rest] = entry.split('=')
-    const parsed = levels.safeParse(level)
+    const parsed = interestLevel.safeParse(level)
 
     if (!topic || rest.length || !parsed.success) throw new UsageError(`Invalid --interest ${printable(entry)}: use topic=high|interested|not_interested`)
 
     return [topic, parsed.data] as const
   })
 
-  const current = currentProfile.parse(await request('/api/knowledge/profile'))
+  // An interest in a deleted topic has no slug and is dropped
+  const current = editableProfile.parse(await request('/api/knowledge/profile'))
   const interests = new Map(current.interests.flatMap(i => (i.topic ? [[i.topic, i.level] as const] : [])))
 
   for (const topic of o.removeInterest) interests.delete(topic)
@@ -49,7 +45,7 @@ export function register(program: Command, { run, request, cmd }: CommandContext
   profile
     .command('get')
     .description('Show interests, topics inferred from reading and the current task')
-    .action(run(async () => ({ data: await request('/api/knowledge/profile') }), view(text.profileSchema, text.profile)))
+    .action(run(async () => ({ data: await request('/api/knowledge/profile') }), view(profileSchema, text.profile)))
 
   profile
     .command('update')

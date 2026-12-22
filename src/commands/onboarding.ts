@@ -5,6 +5,7 @@ import { type Command } from 'commander'
 import { unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import * as text from '../render.js'
+import { deckAnswer, mailingsSchema, previewAnswer, savedSchema, topicsSchema, type Card } from '../contracts.js'
 import { type CommandContext, context } from '../context.js'
 import { collect } from '../options.js'
 import { printable } from '../render.js'
@@ -38,19 +39,8 @@ const draftSchema = z.object({
   queryText: z.string().optional(),
 })
 
-const card = z.object({
-  id: z.number().int().positive(),
-  slug: z.string(),
-  title: z.string(),
-  description: z.string().nullish(),
-  speakers: z.array(z.object({ name: z.string() })).default([]),
-  topics: z.array(z.object({ title: z.string() })).default([]),
-  event: z.object({ name: z.string() }).nullish(),
-  url: z.string().optional(),
-})
-
 // A card keeps what an agent shows in a list: the summary's first paragraph, without the bullets, links and media fields
-function brief(t: z.infer<typeof card>) {
+function brief(t: Card) {
   return {
     slug: t.slug,
     title: t.title,
@@ -85,7 +75,7 @@ async function onboardingDeck(request: ServiceRequest, o: { interest: string[]; 
   const draft: Draft = { base, draftId: randomUUID(), interests: [...interests].map(([topic, level]) => ({ topic, level })), deck: [], reactions: [] }
 
   const answer = await request('/api/knowledge/onboarding/deck', 'POST', { interests: draft.interests }, false)
-  const { deck } = z.object({ deck: z.array(card) }).parse(answer)
+  const { deck } = deckAnswer.parse(answer)
 
   await saveJson(onboardingDraft, { ...draft, deck: deck.map(t => t.id), ...(o.queryText?.trim() ? { queryText: o.queryText.trim() } : {}) })
 
@@ -118,7 +108,7 @@ async function onboardingReact(request: ServiceRequest, answers: string[]) {
     false
   )
 
-  const { preview } = z.object({ preview: z.array(card.extend({ reason: z.string() })) }).parse(answer)
+  const { preview } = previewAnswer.parse(answer)
 
   await saveJson(onboardingDraft, next)
 
@@ -137,7 +127,7 @@ async function onboardingFinish(request: ServiceRequest, o: { queryText?: string
   if (!(await stored())) throw new ApiError('Not signed in. The onboarding draft is kept until it is saved', 401)
   const queryText = o.queryText?.trim() || draft.queryText
 
-  z.object({ saved: z.literal(true) }).parse(
+  savedSchema.parse(
     await request('/api/knowledge/onboarding', 'POST', {
       draftId: draft.draftId,
       interests: draft.interests,
@@ -150,14 +140,14 @@ async function onboardingFinish(request: ServiceRequest, o: { queryText?: string
 
   // The mailings as they are now, for the offer after the onboarding; the profile is saved even when this read fails
   const mailings = await request('/api/knowledge/mailings', 'GET')
-    .then(data => text.mailingsSchema.parse(data))
+    .then(data => mailingsSchema.parse(data))
     .catch(() => null)
 
   return { data: { saved: true, mailings } }
 }
 
 /** After the onboarding: the mailings and their channels as they are now, and what else the project has */
-function onboardingSaved(launcher: string, value: { mailings: z.infer<typeof text.mailingsSchema> | null }) {
+function onboardingSaved(launcher: string, value: { mailings: z.infer<typeof mailingsSchema> | null }) {
   return [
     `Saved to your account. Recommendations: ${launcher} feed`,
     ...(value.mailings ? ['', text.mailings(value.mailings)] : []),
@@ -176,12 +166,9 @@ export function register(program: Command, { run, request, cmd }: CommandContext
     .action(
       run(
         async () => ({
-          data: checked(
-            z.object({ topics: z.array(z.object({ slug: z.string(), title: z.string(), section: z.string().nullable() })) }),
-            await request('/api/knowledge/topics', 'GET', undefined, false)
-          ),
+          data: checked(topicsSchema, await request('/api/knowledge/topics', 'GET', undefined, false)),
         }),
-        view(text.topicsSchema, text.topicTree)
+        view(topicsSchema, text.topicTree)
       )
     )
 
@@ -215,7 +202,7 @@ export function register(program: Command, { run, request, cmd }: CommandContext
     .action(
       run(
         (options: { queryText?: string }) => onboardingFinish(request, options),
-        view(z.object({ saved: z.literal(true), mailings: text.mailingsSchema.nullable() }), value => onboardingSaved(cmd(), value))
+        view(savedSchema.extend({ mailings: mailingsSchema.nullable() }), value => onboardingSaved(cmd(), value))
       )
     )
 }

@@ -1,6 +1,7 @@
 // A call of the service in a run: the session, the client headers, the inbox hint and the lists a guest got
 
 import { z } from 'zod'
+import { recordedList } from './contracts.js'
 import { installationId as createdInstallationId } from './installation.js'
 import { version } from './package.js'
 import { skillTailHeader } from './skill-install.js'
@@ -59,7 +60,7 @@ export function createRequest({ hint, cmd }: { hint: Hint; cmd: () => string }):
     const { data, unread } = await send(path, { method, body, ...(credential ? { token: credential.token } : {}), clientHeaders, ...limits })
 
     if (unread) hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
-    const list = credential === null ? z.object({ recId: z.uuid() }).safeParse(data) : null
+    const list = credential === null ? recordedList.safeParse(data) : null
 
     // Only kept to tell such a recId later: a config folder that cannot be written never fails the command
     if (list?.success) await rememberGuestList(list.data.recId).catch(() => {})

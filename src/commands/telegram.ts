@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { type Command } from 'commander'
 import { unlink } from 'node:fs/promises'
 import * as text from '../render.js'
+import { telegramSchema } from '../contracts.js'
 import { type CommandContext } from '../context.js'
 import { EXIT } from '../exit.js'
 import { waitLimitMs } from '../login.js'
@@ -14,7 +15,7 @@ import { changePending, pendingTelegram, readState, saveJson, withLock } from '.
 import { ApiError, base, DeadlineReached, keepRaw, UsageError } from '../transport.js'
 import { living, pendingDocument, reusable, sleep, WAIT_LIMIT_S, waitFor } from '../wait.js'
 
-type TelegramState = z.infer<typeof text.telegramSchema>
+type TelegramState = z.infer<typeof telegramSchema>
 
 type TelegramLink = { base: string; url: string; expiresAt: number }
 
@@ -23,7 +24,7 @@ const telegramLinkSchema = z.object({ base: z.string(), url: z.url().max(500), e
 async function telegramState(request: ServiceRequest, path: string, method: string, deadline = Infinity): Promise<TelegramState> {
   const answer = await request(path, method, undefined, true, { deadline })
 
-  return keepRaw(answer, text.telegramSchema.parse(answer))
+  return keepRaw(answer, telegramSchema.parse(answer))
 }
 
 // The service has no polling interval for Telegram: a status read every few seconds
@@ -105,7 +106,7 @@ const noTelegramLink = (launcher: string) =>
 
 /** The text of a telegram command: a wait that ran out is rendered as one, with its next step */
 const telegramView: Render<[{ wait?: boolean }]> = (value, { wait }) =>
-  (wait ? view(text.pendingSchema, text.pending)(value) : null) ?? view(text.telegramSchema, text.telegram)(value)
+  (wait ? view(text.pendingSchema, text.pending)(value) : null) ?? view(telegramSchema, text.telegram)(value)
 
 export function register(program: Command, { run, request, cmd, jsonMode }: CommandContext) {
   const telegramCommand = program.command('telegram').description('The Telegram bot that sends project news and the weekly letter')
