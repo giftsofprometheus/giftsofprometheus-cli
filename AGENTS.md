@@ -4,10 +4,10 @@ Instructions for AI coding agents working in this repository.
 
 ## Layout
 
-- `src/index.ts`: builds the `program` (commander) with its global options, registers the commands and starts the run. The order of `register…` calls is the order of `--help`, of `commands` and of the generated references.
+- `src/index.ts`: builds the `program` (commander) with its global options, registers the commands and starts the run. The order in which it registers them is the order of `--help`, of `commands` and of the generated references.
 - `src/commands/<group>.ts`: the commands of one group: arguments, options, the calls of the service, the hints. Each exports one `register(program, context)`; the groups do not import each other. Responses from the service are validated with zod before use.
 - `src/context.ts`: what a command gets from its run (`CommandContext`), and what the texts for a person name.
-- Rules that groups share, each in a module of its own: `src/options.ts` (parsers of arguments and options), `src/dry-run.ts`, `src/paging.ts` (`nextPage`), `src/search-history.ts` (repeated and fruitless searches), `src/talk-events.ts` (a talk by its slug, bookmarks and reactions).
+- Rules that groups share, each in a module of its own: `src/options.ts` (parsers of arguments and options), `src/dry-run.ts`, `src/paging.ts` (`nextPage`), `src/stdin.ts` (a text or a file given as `-`), `src/search-history.ts` (repeated and fruitless searches), `src/talk-events.ts` (a talk by its slug, bookmarks and reactions).
 - `src/run.ts`: one run (`createRun`): what a command returns (`Result`), the output, the error document, the exit code, the sign-in after a 401, Ctrl-C and the usage report. What a run learns on its way is in one `RunState`; the output, the exit code and the report read nothing else.
 - `src/agent-view.ts`: how an agent reads the talks of an answer in JSON. A command that prints talks asks for it: `run(fn, render, { view: agentView })`.
 - `src/package.ts`: this copy of the CLI: its version, how it was installed, the launcher and the quoting of the commands a hint names.
