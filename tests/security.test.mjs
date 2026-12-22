@@ -107,7 +107,12 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
   let interval = 0
 
   const h = await harness({
-    'POST /api/auth/device/code': () => ({ body: answers.deviceCode({ interval }) }),
+    // An interval of 0 would poll without pause: the CLI refuses it
+    'POST /api/auth/device/code': () => ({
+      body: interval
+        ? answers.deviceCode({ interval })
+        : answers.broken('POST /api/auth/device/code', ['deviceCodeSchema'], { ...answers.deviceCode(), interval }),
+    }),
     'POST /api/auth/device/token': answers.deviceToken(),
   })
 

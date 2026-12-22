@@ -35,7 +35,11 @@ const routes = {
   'POST /api/auth/device/code': answers.deviceCode(),
   'POST /api/auth/device/token': answers.deviceToken({ expires_in: 2592000 }),
   'GET /api/account/me': answers.account(),
-  'GET /api/knowledge/talks?page=1': answers.page({ items: [{ ...talk, title: 'Агенты \u001b]52;c;x\u0007создают агентов' }], totalPages: 3, total: 50 }),
+  'GET /api/knowledge/talks?page=1': answers.page({
+    items: [answers.talk({ ...talk, title: 'Агенты \u001b]52;c;x\u0007создают агентов' })],
+    totalPages: 3,
+    total: 50,
+  }),
   'GET /api/knowledge/talks/agents-building-agents': talk,
   'POST /api/knowledge/talks/agents-building-agents/content': answers.content({
     id: 7,
@@ -78,7 +82,7 @@ const routes = {
   'GET /api/knowledge/talks?q=llms%20llm%20routing&page=1': answers.page({ recId, items: [talk, talk], queryWords: 2 }),
   'GET /api/knowledge/talks?page=2&organizer=lennys-podcast': answers.page({ items: [talk], page: 2, totalPages: 3, total: 50 }),
   'GET /api/knowledge/favorites?page=1&limit=1': answers.page({ items: [talk], totalPages: 2, total: 2 }),
-  'GET /api/knowledge/feed': answers.feed({ items: [{ ...talk, reason: 'Похоже на ваши интересы' }] }),
+  'GET /api/knowledge/feed': answers.feed({ items: [answers.talk({ ...talk, reason: 'Похоже на ваши интересы' })] }),
   'GET /api/knowledge/profile': answers.profile({
     interests: [{ topic: 'evals', level: 'high' }],
     inferredInterests: [
@@ -92,12 +96,28 @@ const routes = {
     ],
   }),
   'GET /api/knowledge/raw': { text: 'a\u009b31mb' },
-  'GET /api/knowledge/talks/evil': { ...talk, id: 8, slug: 'ev\u009b31mil' },
-  // Answers the text form cannot read: no transcript, no count of its segments, a slug that is no text, no total
-  'POST /api/knowledge/talks/renamed/content': { title: 'Renamed', speakers: [], chapters: [], segments: [], transcriptSegments: 5 },
-  'POST /api/knowledge/talks/renamed/content?part=outline': { title: 'Renamed', speakers: [], chapters: [], segments: [] },
-  'GET /api/knowledge/talks/renamed': { ...talk, id: 9, slug: 'renamed' },
-  'GET /api/knowledge/talks?q=broken&page=1': { items: [{ ...talk, slug: '\ud800' }], page: 1, totalPages: 1 },
+  'GET /api/knowledge/talks/evil': answers.talk({ ...talk, id: 8, slug: 'ev\u009b31mil' }),
+  // Answers the text form cannot read: no transcript; no count of its segments, which --json needs too
+  'POST /api/knowledge/talks/renamed/content': answers.broken('POST /api/knowledge/talks/:key/content', ['contentSchema'], {
+    title: 'Renamed',
+    speakers: [],
+    chapters: [],
+    segments: [],
+    transcriptSegments: 5,
+  }),
+  'POST /api/knowledge/talks/renamed/content?part=outline': answers.broken(
+    'POST /api/knowledge/talks/:key/content',
+    ['outlineSchema', 'outlineCount', 'transcriptTimes'],
+    {
+      title: 'Renamed',
+      speakers: [],
+      chapters: [],
+      segments: [],
+    }
+  ),
+  'GET /api/knowledge/talks/renamed': answers.talk({ ...talk, id: 9, slug: 'renamed' }),
+  // Every schema takes this slug, half of a character: the text form fails later, when it makes a link of it
+  'GET /api/knowledge/talks?q=broken&page=1': answers.page({ items: [{ ...talk, slug: '\ud800' }] }),
 }
 
 async function harness(program) {
