@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { Command, Option } from 'commander'
 import { invocation, telemetryOff, telemetryTarget } from '../dist/telemetry.js'
+import { until } from './support/machine.mjs'
 
 const sender = fileURLToPath(new URL('../dist/telemetry-send.js', import.meta.url))
 
@@ -337,12 +338,12 @@ test('Ctrl-C reports the run with exit code 130 and still exits at once', async 
         GOP_NO_TELEMETRY: '',
         DO_NOT_TRACK: '',
       },
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'pipe'],
     })
 
     const closed = new Promise(resolve => child.on('close', code => resolve(code)))
 
-    while (!server.requests.some(request => request.path?.startsWith('/api/knowledge/talks?'))) await sleep(20)
+    await until(() => server.requests.some(request => request.path?.startsWith('/api/knowledge/talks?')), 'its request for the talks', child)
     child.kill('SIGINT')
     assert.equal(await closed, 130)
     const [report] = await reportsAfter(server, 1)

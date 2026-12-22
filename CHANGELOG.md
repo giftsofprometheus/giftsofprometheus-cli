@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1
+
+- Internal restructuring. Commands, output, exit codes and requests are the same as in 0.18.0.
+
 ## 0.18.0
 
 The contract for agents changes in this release: see the items marked **Contract**. There is no 0.17.0: its changes are part of this release.

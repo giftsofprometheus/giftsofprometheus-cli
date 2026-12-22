@@ -4,7 +4,7 @@ import type { Command, Option } from 'commander'
 import { z } from 'zod'
 import { EXIT_BY_CODE, EXIT_TABLE } from './exit.js'
 import type { Output } from './output.js'
-import { TELEMETRY_ERRORS } from './telemetry.js'
+import { SERVICE_ERRORS, TELEMETRY_ERRORS } from './telemetry.js'
 
 /** Whether a command needs the user's account: `required` fails with exit 3 without it, `optional` works for a guest and gives more with it */
 /** `path`: the command reaches several endpoints, and the endpoint decides (`request`) */
@@ -410,7 +410,9 @@ const bare = (option: { name: string }) => option.name.replace(/^-+/, '')
 
 /**
  * `skills/commands.json`: the names the usage report may carry, from the manifest of `commands`. The service syncs it
- * and turns any other command, option or error into a fixed label, so a report never brings a word of its own.
+ * and turns any other command, option or error into a fixed label, so a report never brings a word of its own. `errors`
+ * are the codes of the CLI itself; `serviceErrors` are those of the service this version knows, for the service to
+ * compare with its own.
  */
 export function telemetryNames(manifest: z.infer<typeof namesManifestSchema>) {
   return {
@@ -418,5 +420,6 @@ export function telemetryNames(manifest: z.infer<typeof namesManifestSchema>) {
     globalOptions: manifest.globalOptions.map(bare).filter(name => name !== 'version'),
     commands: Object.fromEntries(manifest.commands.map(command => [command.name, command.options.map(bare)])),
     errors: [...TELEMETRY_ERRORS],
+    serviceErrors: [...SERVICE_ERRORS],
   }
 }

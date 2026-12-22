@@ -1,0 +1,1930 @@
+{
+  "login start --json": {
+    "code": 3,
+    "stdout": "{\"status\":\"pending\",\"url\":\"<service>/device?user_code=ABCD-EFGH\",\"code\":\"ABCD-EFGH\",\"expiresAt\":\"<now>\",\"nextStep\":\"Give the user url and code in one message and end your turn, so they see them. When they reply, run `giftsofprometheus login --wait` (it waits for the confirmation), then repeat the command that needed the account. If they say they declined or the code expired, the sign-in has ended: tell them which of the two, continue without the account and start another login only if they ask.\",\"verificationUrl\":\"<service>/device?user_code=ABCD-EFGH\",\"userCode\":\"ABCD-EFGH\",\"expiresIn\":600}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/auth/device/code",
+        "body": {
+          "client_id": "giftsofprometheus"
+        },
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "login start --text": {
+    "code": 3,
+    "stdout": "Open <service>/device?user_code=ABCD-EFGH\nand confirm the code ABCD-EFGH within 10 min.\nNext: Give the user the link and the code in one message and end your turn, so they see them. When they reply, run `giftsofprometheus login --wait` (it waits for the confirmation), then repeat the command that needed the account. If they say they declined or the code expired, the sign-in has ended: tell them which of the two, continue without the account and start another login only if they ask.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/auth/device/code",
+        "body": {
+          "client_id": "giftsofprometheus"
+        },
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "logout --json": {
+    "code": 0,
+    "stdout": "{\"signedOut\":true}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/account/logout",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "logout --text": {
+    "code": 0,
+    "stdout": "Signed out.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/account/logout",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "whoami --json": {
+    "code": 0,
+    "stdout": "{\"email\":\"a@example.com\",\"name\":\"Ann\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/account/me",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "whoami --text": {
+    "code": 0,
+    "stdout": "Signed in as a@example.com\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/account/me",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "whoami signed out --json": {
+    "code": 3,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"Sign in required\",\"status\":401,\"code\":\"login_required\",\"nextStep\":\"This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher, give the user the link and the code in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.\"}}\n",
+    "requests": [
+      {
+        "route": "GET /api/account/me",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "whoami signed out --text": {
+    "code": 3,
+    "stdout": "",
+    "stderr": "Sign in required\nNext: sign in with giftsofprometheus login, then repeat this command\n",
+    "requests": [
+      {
+        "route": "GET /api/account/me",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "doctor --json": {
+    "code": 0,
+    "stdout": "{\"base\":\"<service>\",\"reachable\":true,\"authenticated\":true,\"authSource\":\"config\",\"configPath\":\"<config>/giftsofprometheus/credentials.json\",\"update\":{\"installed\":false,\"current\":\"<version>\",\"latest\":null,\"available\":false,\"command\":\"npm install -g @giftsofprometheus/cli@latest\"},\"skills\":[],\"output\":{\"mode\":\"json\",\"reason\":\"flag\",\"agent\":null,\"detail\":\"--json or -o json\"},\"telemetry\":{\"on\":false,\"offBy\":\"GOP_NO_TELEMETRY\"},\"nextStep\":null}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "GET /api/account/me",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "doctor --text": {
+    "code": 0,
+    "stdout": "ok  Service <service>\nok  Account signed in\n    Session <config>/giftsofprometheus/credentials.json\nok  CLI     <version>\n    Output  text (--text or -o text)\n    Reports usage report is off (GOP_NO_TELEMETRY)\n    Skill   not installed in any agent\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "GET /api/account/me",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "commands --json": {
+    "code": 0,
+    "stdout": "{\"name\":\"giftsofprometheus\",\"version\":\"<version>\",\"output\":{\"mode\":\"json\",\"reason\":\"flag\",\"agent\":null,\"detail\":\"--json or -o json\"},\"exitCodes\":[{\"code\":0,\"meaning\":\"done\"},{\"code\":1,\"meaning\":\"failed; read error.message and error.code on stderr. A sign-in that ended (declined or expired) prints its outcome on stdout instead: signedIn false, status, message\"},{\"code\":2,\"meaning\":\"bad call: an unknown command, option or value, or a request the service refused as invalid; fix the call\"},{\"code\":3,\"meaning\":\"a person is needed (sign in, confirm, agree); give them the link or the question and end the turn\"},{\"code\":4,\"meaning\":\"still waiting for a person; run the command in nextStep to keep waiting\"},{\"code\":130,\"meaning\":\"interrupted with Ctrl-C\"}],\"errorCodes\":{\"invalid_usage\":2,\"confirmation_required\":3,\"login_required\":3,\"terms_required\":3,\"public_consent_required\":3,\"password_required\":3,\"invalid_request\":2,\"invalid_rec_id\":2,\"range_past_end\":2,\"recid_required\":2,\"invalid_recommendation_context\":2,\"unknown_recommendation\":2,\"password_needs_mode\":2,\"unknown_topic\":2,\"unknown_topic_or_talk\":2,\"shared_answer_too_large\":2},\"environment\":[{\"name\":\"GOP_OUTPUT\",\"description\":\"json or text: the output mode unless a flag sets it\"},{\"name\":\"GOP_AGENT\",\"description\":\"0 turns the agent detection off, 1 turns it on\"},{\"name\":\"GIFTSOFPROMETHEUS_URL\",\"description\":\"the service address; plain HTTP only for localhost\"},{\"name\":\"NO_COLOR\",\"description\":\"any value turns bold and dim text off\"},{\"name\":\"GOP_NO_TELEMETRY\",\"description\":\"1 turns the usage report of every run off\"},{\"name\":\"DO_NOT_TRACK\",\"description\":\"1 turns the usage report of every run off\"}],\"globalOptions\":[{\"name\":\"--version\",\"short\":\"-V\",\"flags\":\"--version\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"output the version number\"},{\"name\":\"--json\",\"flags\":\"--json\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"JSON output: one document on stdout; the default for agents and pipes\"},{\"name\":\"--text\",\"flags\":\"--text\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"text for a person, also in a pipe or under an agent\"},{\"name\":\"--output\",\"short\":\"-o\",\"flags\":\"--output <mode>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"choices\":[\"text\",\"json\"],\"env\":\"GOP_OUTPUT\",\"description\":\"output mode\"},{\"name\":\"--no-fail\",\"flags\":\"--no-fail\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"exit 0 instead of 1, 3 or 4, for CI; the error is printed as usual\"},{\"name\":\"--raw\",\"flags\":\"--raw\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"print the service's answer as it came, without the CLI's processing; a result the CLI builds itself prints as JSON\"},{\"name\":\"--no-telemetry\",\"flags\":\"--no-telemetry\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"send no usage report of this run; GOP_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turn it off for every run\"}],\"commands\":[{\"name\":\"login\",\"description\":\"Authorize this CLI in a browser\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[{\"name\":\"--start\",\"flags\":\"--start\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"print the confirmation link, the code and the next step, then exit: show the link and the code to the user, end the turn, then run login --wait\"},{\"name\":\"--wait\",\"flags\":\"--wait\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"wait for the confirmation of a login started with --start; exits 4 with the same link and code when --timeout passes first\"},{\"name\":\"--timeout\",\"flags\":\"--timeout <seconds>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"with --wait: how long this wait lasts, 90 by default\"}],\"examples\":[\"login --start\",\"login --wait\",\"login --wait --timeout 300\",\"login\"]},{\"name\":\"logout\",\"description\":\"Revoke this CLI session\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[],\"examples\":[\"logout\"]},{\"name\":\"whoami\",\"description\":\"Show the current account\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[],\"examples\":[\"whoami\"]},{\"name\":\"doctor\",\"description\":\"Check configuration, server and authorization\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[],\"examples\":[\"doctor\"]},{\"name\":\"commands\",\"description\":\"Every command of this CLI version: arguments, options, whether sign-in is needed, examples, exit codes and the output mode\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[],\"examples\":[\"commands\",\"commands --json\"]},{\"name\":\"ask\",\"description\":\"Find relevant passages in talk transcripts; without any, a Next: hint says not to repeat the search with new wordings\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"query\",\"required\":true,\"variadic\":false,\"description\":\"question or search formulation\"}],\"options\":[{\"name\":\"--q\",\"flags\":\"--q <query>\",\"type\":\"string\",\"required\":false,\"repeatable\":true,\"default\":[],\"description\":\"another formulation; the query and --q together are at most three, so at most two --q\"},{\"name\":\"--limit\",\"flags\":\"--limit <n>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"maximum number of talks (1-20)\"},{\"name\":\"--per-talk\",\"flags\":\"--per-talk <n>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"maximum passages per talk (1-3)\"}],\"examples\":[\"ask 'how to evaluate agents' --q 'agent evaluation' --q '智能体评估'\",\"ask 'prompt caching' --limit 5 --per-talk 1\"]},{\"name\":\"talks list\",\"description\":\"List published talks, page by page, of the whole catalog or of a topic, conference or organizer\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[{\"name\":\"--page\",\"flags\":\"--page <page>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"default\":\"1\",\"description\":\"page number\"},{\"name\":\"--topic\",\"flags\":\"--topic <slug>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only talks of this topic\"},{\"name\":\"--event\",\"flags\":\"--event <slug>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only talks of this conference\"},{\"name\":\"--organizer\",\"flags\":\"--organizer <slug>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only talks of this organizer: a podcast, a channel or a conference series\"}],\"examples\":[\"talks list --page 2\",\"talks list --organizer <slug>\",\"talks list --topic <slug> --event <slug>\"]},{\"name\":\"talks search\",\"description\":\"Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words\",\"aliases\":[],\"signIn\":\"optional\",\"arguments\":[{\"name\":\"query\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[{\"name\":\"--page\",\"flags\":\"--page <page>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"default\":\"1\",\"description\":\"page number\"},{\"name\":\"--topic\",\"flags\":\"--topic <slug>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only talks of this topic\"},{\"name\":\"--event\",\"flags\":\"--event <slug>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only talks of this conference\"},{\"name\":\"--organizer\",\"flags\":\"--organizer <slug>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only talks of this organizer: a podcast, a channel or a conference series\"}],\"examples\":[\"talks search 'agent evaluation'\",\"talks search 'mcp' --topic <slug> --page 2\"]},{\"name\":\"talks get\",\"description\":\"Show one talk: summary, speakers, topics and links\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[{\"name\":\"slug-or-id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[],\"examples\":[\"talks get <slug>\"]},{\"name\":\"talks content\",\"description\":\"Read the transcript with chapters and timestamps\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"slug-or-id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[{\"name\":\"--rec-id\",\"flags\":\"--rec-id <recId>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"recId of the list the talk came from (feed, search or similar)\"},{\"name\":\"--from\",\"flags\":\"--from <time>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"keep the transcript text that starts at or after this time: seconds, m:ss or h:mm:ss, as \\\"from\\\" of a chapter gives it\"},{\"name\":\"--to\",\"flags\":\"--to <time>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"keep the transcript text that starts before this time\"},{\"name\":\"--outline\",\"flags\":\"--outline\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"speakers, chapters and the talk page without the transcript; not counted as reading the talk\"}],\"examples\":[\"talks content <slug> --rec-id <recId>\",\"talks content <slug> --outline\",\"talks content <slug> --from 12:30 --to 18:00\"]},{\"name\":\"talks similar\",\"description\":\"Up to four talks like this one, each with a reason\",\"aliases\":[],\"signIn\":\"optional\",\"arguments\":[{\"name\":\"slug-or-id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[],\"examples\":[\"talks similar <slug>\"]},{\"name\":\"talks react\",\"description\":\"Record what the user said about a talk: like, dislike, not-interested or clear\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"slug-or-id\",\"required\":true,\"variadic\":false,\"description\":\"\"},{\"name\":\"reaction\",\"required\":true,\"variadic\":false,\"choices\":[\"like\",\"dislike\",\"not-interested\",\"clear\"],\"description\":\"what the user said about the talk\"}],\"options\":[{\"name\":\"--rec-id\",\"flags\":\"--rec-id <recId>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"recId of the list the talk came from\"}],\"examples\":[\"talks react <slug> like\",\"talks react <slug> not-interested --rec-id <recId>\",\"talks react <slug> clear\"]},{\"name\":\"favorites list\",\"description\":\"List saved talks\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--page\",\"flags\":\"--page <page>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"default\":\"1\",\"description\":\"page number\"},{\"name\":\"--limit\",\"flags\":\"--limit <limit>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"default\":\"20\",\"description\":\"page size, max 50\"}],\"examples\":[\"favorites list\",\"favorites list --page 2 --limit 50\"]},{\"name\":\"favorites add\",\"description\":\"Save a talk to favorites\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"slug-or-id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[{\"name\":\"--rec-id\",\"flags\":\"--rec-id <recId>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"recId of the list the talk came from\"}],\"examples\":[\"favorites add <slug> --rec-id <recId>\"]},{\"name\":\"favorites remove\",\"description\":\"Remove a talk from favorites\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"slug-or-id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[],\"examples\":[\"favorites remove <slug>\"]},{\"name\":\"profile get\",\"description\":\"Show interests, topics inferred from reading and the current task\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[],\"examples\":[\"profile get\"]},{\"name\":\"profile update\",\"description\":\"Change interests or the current task; fields you do not pass keep their values\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--interest\",\"flags\":\"--interest <topic=level>\",\"type\":\"string\",\"required\":false,\"repeatable\":true,\"default\":[],\"description\":\"set a topic to high, interested or not_interested; repeatable\"},{\"name\":\"--remove-interest\",\"flags\":\"--remove-interest <topic>\",\"type\":\"string\",\"required\":false,\"repeatable\":true,\"default\":[],\"description\":\"remove a topic; repeatable\"},{\"name\":\"--query-text\",\"flags\":\"--query-text <text>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"replace the current task; an empty string clears it\"},{\"name\":\"--dry-run\",\"flags\":\"--dry-run\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"check the input and print the profile that would be saved, without saving it\"}],\"examples\":[\"profile update --interest agents=high --remove-interest rag\",\"profile update --query-text 'building a support agent'\",\"profile update --interest evals=high --dry-run\"]},{\"name\":\"onboarding topics\",\"description\":\"List topics to match interests against; no account needed\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[],\"examples\":[\"onboarding topics\"]},{\"name\":\"onboarding deck\",\"description\":\"Start a new draft from topic choices and get up to 8 numbered talks to judge; no account needed\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[{\"name\":\"--interest\",\"flags\":\"--interest <topic=level>\",\"type\":\"string\",\"required\":false,\"repeatable\":true,\"default\":[],\"description\":\"set a topic to interested or not_interested; repeatable\"},{\"name\":\"--query-text\",\"flags\":\"--query-text <text>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"what the user is working on now; saved with the draft on finish\"}],\"examples\":[\"onboarding deck --interest agents=interested --interest rag=not_interested --query-text 'building a support agent'\"]},{\"name\":\"onboarding react\",\"description\":\"Judge deck cards by number and get the recommendations they lead to; no account needed\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[{\"name\":\"answers\",\"required\":true,\"variadic\":true,\"description\":\"card=like|dislike|skip, e.g. 1=like 3=dislike\"}],\"options\":[],\"examples\":[\"onboarding react 1=like 3=dislike 4=skip\"]},{\"name\":\"onboarding finish\",\"description\":\"Save the draft to the signed-in account\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--query-text\",\"flags\":\"--query-text <text>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"replace the query text kept in the draft\"}],\"examples\":[\"onboarding finish\"]},{\"name\":\"inbox\",\"description\":\"Read unread messages of the agent inbox: project news and the weekly letter the user subscribed to; returned messages count as read\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--include-read\",\"flags\":\"--include-read\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"also show the last 10 messages read before\"}],\"examples\":[\"inbox\",\"inbox --include-read\"]},{\"name\":\"inbox subscribe\",\"description\":\"Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email: mailings set, Telegram: telegram connect)\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--mailing\",\"flags\":\"--mailing <name>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"choices\":[\"updates\",\"digest\",\"all\"],\"default\":\"all\",\"description\":\"updates (project news), digest (weekly letter) or all\"}],\"examples\":[\"inbox subscribe --mailing digest\"]},{\"name\":\"inbox unsubscribe\",\"description\":\"Turn the agent inbox off\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--mailing\",\"flags\":\"--mailing <name>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"choices\":[\"updates\",\"digest\",\"all\"],\"default\":\"all\",\"description\":\"updates (project news), digest (weekly letter) or all\"}],\"examples\":[\"inbox unsubscribe\"]},{\"name\":\"mailings\",\"description\":\"Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[],\"examples\":[\"mailings\"]},{\"name\":\"mailings set\",\"description\":\"Turn a mailing on or off by email or in the agent inbox (Telegram: telegram connect)\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"mailing\",\"required\":true,\"variadic\":false,\"choices\":[\"digest\",\"updates\",\"all\"],\"description\":\"digest (weekly letter), updates (project news) or all\"},{\"name\":\"state\",\"required\":true,\"variadic\":false,\"choices\":[\"on\",\"off\"],\"description\":\"on or off\"}],\"options\":[{\"name\":\"--channel\",\"flags\":\"--channel <channel>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"choices\":[\"email\",\"agent\"],\"default\":\"email\",\"description\":\"email or agent\"}],\"examples\":[\"mailings set digest off\",\"mailings set all on --channel agent\"]},{\"name\":\"telegram connect\",\"description\":\"Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a repeat returns the same link while it lives, so the user never gets one that no longer works\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--wait\",\"flags\":\"--wait\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"wait until the user presses Start in the bot (in text mode the link is printed on stderr first; JSON gives it only in the answer); exits 4 with the same link when --timeout passes first\"},{\"name\":\"--timeout\",\"flags\":\"--timeout <seconds>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"with --wait: how long this wait lasts, 90 by default\"}],\"examples\":[\"telegram connect\",\"telegram connect --wait\"]},{\"name\":\"telegram status\",\"description\":\"Whether Telegram is linked, and its mailings\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--wait\",\"flags\":\"--wait\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"wait until Telegram is linked, after the user got a link from telegram connect; exits 4 when --timeout passes first\"},{\"name\":\"--timeout\",\"flags\":\"--timeout <seconds>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"with --wait: how long this wait lasts, 90 by default\"}],\"examples\":[\"telegram status\",\"telegram status --wait\",\"telegram status --wait --timeout 300\"]},{\"name\":\"suggest\",\"description\":\"Send the catalog editor what the user misses: a task, topic or question without talks, and links to talks worth adding. The editor reads every request; at most 5 a day\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"text\",\"required\":true,\"variadic\":true,\"stdin\":true,\"description\":\"the user's request in their words, 3-2000 characters; - reads it from stdin\"}],\"options\":[{\"name\":\"--link\",\"flags\":\"--link <url>\",\"type\":\"string\",\"required\":false,\"repeatable\":true,\"default\":[],\"description\":\"an http(s) link to a talk or video worth adding; repeatable, at most 5\"},{\"name\":\"--query\",\"flags\":\"--query <query>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"the talks search query that found too little\"}],\"examples\":[\"suggest --query 'voice agents latency' -- 'Talks on latency of voice agents'\",\"suggest --link 'https://www.youtube.com/watch?v=<id>' -- 'Worth adding'\",\"suggest -\"]},{\"name\":\"feedback\",\"description\":\"Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Sent with the user's session when signed in, so the project sees whose it is; keep the user's data out of the text. A JSON error of the CLI carries a ready feedback command\",\"aliases\":[],\"signIn\":\"optional\",\"arguments\":[{\"name\":\"text\",\"required\":true,\"variadic\":true,\"stdin\":true,\"description\":\"what went wrong and what was expected, 3-2000 characters; - reads it from stdin\"}],\"options\":[{\"name\":\"--command\",\"flags\":\"--command <command>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"the command that failed, e.g. \\\"talks search\\\"\"}],\"examples\":[\"feedback --command 'talks search' -- 'An empty result for a Russian query did not say to try English'\",\"feedback -\"]},{\"name\":\"feed\",\"description\":\"Get personalized recommendations\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[],\"examples\":[\"feed\"]},{\"name\":\"share create\",\"description\":\"Upload an answer as a private draft; prints the preview link that only the signed-in user can open\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--title\",\"flags\":\"--title <title>\",\"type\":\"string\",\"required\":true,\"repeatable\":false,\"description\":\"page title, up to 200 characters\"},{\"name\":\"--question\",\"flags\":\"--question <question>\",\"type\":\"string\",\"required\":true,\"repeatable\":false,\"description\":\"the user's question, up to 4000 characters\"},{\"name\":\"--file\",\"flags\":\"--file <path>\",\"type\":\"string\",\"required\":true,\"repeatable\":false,\"stdin\":true,\"description\":\"the answer in Markdown, or - for stdin\"},{\"name\":\"--dry-run\",\"flags\":\"--dry-run\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"check the input and print what would be uploaded, without uploading\"}],\"examples\":[\"share create --title 'Evals of agents' --question 'How do teams evaluate agents?' --file answer.md\",\"share create --title '…' --question '…' --file -\",\"share create --title '…' --question '…' --file answer.md --dry-run\"]},{\"name\":\"share publish\",\"description\":\"Publish a draft: by default anyone with the link can open it, not search engines\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[{\"name\":\"--visibility\",\"flags\":\"--visibility <mode>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"choices\":[\"unlisted\",\"password\",\"public\"],\"description\":\"unlisted (default), password or public\"},{\"name\":\"--password\",\"flags\":\"--password <password>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"at least 8 characters, chosen by the user; implies --visibility password\"},{\"name\":\"--confirm\",\"flags\":\"--confirm\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"for --visibility public: the user agreed that search engines index the page; without it public is refused (exit 3)\"}],\"examples\":[\"share publish <id>\",\"share publish <id> --password '<chosen by the user>'\",\"share publish <id> --visibility public --confirm\"]},{\"name\":\"share list\",\"description\":\"The user's drafts and published pages\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[],\"examples\":[\"share list\"]},{\"name\":\"share get\",\"description\":\"One page with its Markdown, for an update\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[],\"examples\":[\"share get <id>\"]},{\"name\":\"share update\",\"description\":\"Replace the content of a page; the address stays, no history is kept\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[{\"name\":\"--title\",\"flags\":\"--title <title>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"new title\"},{\"name\":\"--question\",\"flags\":\"--question <question>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"new question\"},{\"name\":\"--file\",\"flags\":\"--file <path>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"stdin\":true,\"description\":\"new answer in Markdown, or - for stdin\"},{\"name\":\"--dry-run\",\"flags\":\"--dry-run\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"check the input and print what would be sent, without changing the page\"}],\"examples\":[\"share update <id> --file answer.md\",\"share update <id> --title 'New title'\",\"share update <id> --file - --dry-run\"]},{\"name\":\"share visibility\",\"description\":\"Change who can open a page: unlisted, password or public\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"id\",\"required\":true,\"variadic\":false,\"description\":\"\"},{\"name\":\"mode\",\"required\":true,\"variadic\":false,\"choices\":[\"unlisted\",\"password\",\"public\"],\"description\":\"unlisted, password or public\"}],\"options\":[{\"name\":\"--password\",\"flags\":\"--password <password>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"a new password: at least 8 characters, chosen by the user\"},{\"name\":\"--confirm\",\"flags\":\"--confirm\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"for public: the user agreed that search engines index the page; without it public is refused (exit 3)\"}],\"examples\":[\"share visibility <id> unlisted\",\"share visibility <id> public --confirm\"]},{\"name\":\"share delete\",\"description\":\"Delete a page: its address then answers that the author removed it. Needs --confirm: without it nothing is deleted (exit 3)\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[{\"name\":\"id\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[{\"name\":\"--confirm\",\"flags\":\"--confirm\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"the user agreed to delete the page; a deleted page cannot be restored\"}],\"examples\":[\"share delete <id> --confirm\"]},{\"name\":\"request\",\"description\":\"Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile\",\"aliases\":[],\"signIn\":\"path\",\"arguments\":[{\"name\":\"path\",\"required\":true,\"variadic\":false,\"description\":\"\"}],\"options\":[],\"examples\":[\"request /api/knowledge/talks/<slug>/state\"]},{\"name\":\"skill\",\"description\":\"Print the agent skill that matches this CLI version\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[{\"name\":\"--path\",\"flags\":\"--path\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"print the skill directory instead, for linking into an agent\"}],\"examples\":[\"skill\",\"skill --path\"]},{\"name\":\"skill update\",\"description\":\"Replace installed copies of the skill that are older than this CLI; a custom description is kept\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[],\"options\":[{\"name\":\"--force\",\"flags\":\"--force\",\"type\":\"boolean\",\"required\":false,\"repeatable\":false,\"description\":\"also replace copies that were edited by hand\"}],\"examples\":[\"skill update\",\"skill update --force\"]},{\"name\":\"skill topics\",\"description\":\"List the topics of the skill: the details of each kind of task, read one with skill read\",\"aliases\":[\"list\"],\"signIn\":\"none\",\"arguments\":[],\"options\":[],\"examples\":[\"skill topics\"]},{\"name\":\"skill read\",\"description\":\"Read one topic of the skill, or the lines of it given by --lines\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[{\"name\":\"topic\",\"required\":true,\"variadic\":false,\"description\":\"name of the topic, from skill topics\"}],\"options\":[{\"name\":\"--lines\",\"flags\":\"--lines <from:to>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"description\":\"only these lines, for example 10:40 (from skill search)\"}],\"examples\":[\"skill read answer\",\"skill read share --lines 20:40\"]},{\"name\":\"skill search\",\"description\":\"Find the topics of the skill and their lines in which every word of the query starts a word; else the lines with the most of them\",\"aliases\":[],\"signIn\":\"none\",\"arguments\":[{\"name\":\"words\",\"required\":true,\"variadic\":true,\"description\":\"\"}],\"options\":[],\"examples\":[\"skill search 'public page'\"]},{\"name\":\"skill personalize\",\"description\":\"Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed\",\"aliases\":[],\"signIn\":\"required\",\"arguments\":[],\"options\":[{\"name\":\"--file\",\"flags\":\"--file <path>\",\"type\":\"string\",\"required\":true,\"repeatable\":false,\"description\":\"SKILL.md of the loaded skill, or its folder\"},{\"name\":\"--reading\",\"flags\":\"--reading <answer>\",\"type\":\"string\",\"required\":false,\"repeatable\":false,\"choices\":[\"agree\",\"decline\"],\"description\":\"agree or decline: whether topics from their reading go into the tail; remembered on this machine\"}],\"examples\":[\"skill personalize --file ~/.claude/skills/giftsofprometheus\",\"skill personalize --file <path> --reading agree\"]}]}\n",
+    "stderr": "",
+    "requests": []
+  },
+  "commands --text": {
+    "code": 0,
+    "stdout": "giftsofprometheus login [--start] [--wait] [--timeout <seconds>]\n  Authorize this CLI in a browser\n  e.g. giftsofprometheus login --start\n\ngiftsofprometheus logout\n  Revoke this CLI session\n  e.g. giftsofprometheus logout\n\ngiftsofprometheus whoami\n  Show the current account (requires sign-in)\n  e.g. giftsofprometheus whoami\n\ngiftsofprometheus doctor\n  Check configuration, server and authorization\n  e.g. giftsofprometheus doctor\n\ngiftsofprometheus commands\n  Every command of this CLI version: arguments, options, whether sign-in is needed, examples, exit codes and the output mode\n  e.g. giftsofprometheus commands\n\ngiftsofprometheus ask <query> [--q <query>…] [--limit <n>] [--per-talk <n>]\n  Find relevant passages in talk transcripts; without any, a Next: hint says not to repeat the search with new wordings (requires sign-in)\n  e.g. giftsofprometheus ask 'how to evaluate agents' --q 'agent evaluation' --q '智能体评估'\n\ngiftsofprometheus talks list [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]\n  List published talks, page by page, of the whole catalog or of a topic, conference or organizer\n  e.g. giftsofprometheus talks list --page 2\n\ngiftsofprometheus talks search <query> [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]\n  Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words\n  e.g. giftsofprometheus talks search 'agent evaluation'\n\ngiftsofprometheus talks get <slug-or-id>\n  Show one talk: summary, speakers, topics and links\n  e.g. giftsofprometheus talks get <slug>\n\ngiftsofprometheus talks content <slug-or-id> [--rec-id <recId>] [--from <time>] [--to <time>] [--outline]\n  Read the transcript with chapters and timestamps (requires sign-in)\n  e.g. giftsofprometheus talks content <slug> --rec-id <recId>\n\ngiftsofprometheus talks similar <slug-or-id>\n  Up to four talks like this one, each with a reason\n  e.g. giftsofprometheus talks similar <slug>\n\ngiftsofprometheus talks react <slug-or-id> <reaction> [--rec-id <recId>]\n  Record what the user said about a talk: like, dislike, not-interested or clear (requires sign-in)\n  e.g. giftsofprometheus talks react <slug> like\n\ngiftsofprometheus favorites list [--page <page>] [--limit <limit>]\n  List saved talks (requires sign-in)\n  e.g. giftsofprometheus favorites list\n\ngiftsofprometheus favorites add <slug-or-id> [--rec-id <recId>]\n  Save a talk to favorites (requires sign-in)\n  e.g. giftsofprometheus favorites add <slug> --rec-id <recId>\n\ngiftsofprometheus favorites remove <slug-or-id>\n  Remove a talk from favorites (requires sign-in)\n  e.g. giftsofprometheus favorites remove <slug>\n\ngiftsofprometheus profile get\n  Show interests, topics inferred from reading and the current task (requires sign-in)\n  e.g. giftsofprometheus profile get\n\ngiftsofprometheus profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]\n  Change interests or the current task; fields you do not pass keep their values (requires sign-in)\n  e.g. giftsofprometheus profile update --interest agents=high --remove-interest rag\n\ngiftsofprometheus onboarding topics\n  List topics to match interests against; no account needed\n  e.g. giftsofprometheus onboarding topics\n\ngiftsofprometheus onboarding deck [--interest <topic=level>…] [--query-text <text>]\n  Start a new draft from topic choices and get up to 8 numbered talks to judge; no account needed\n  e.g. giftsofprometheus onboarding deck --interest agents=interested --interest rag=not_interested --query-text 'building a support agent'\n\ngiftsofprometheus onboarding react <answers...>\n  Judge deck cards by number and get the recommendations they lead to; no account needed\n  e.g. giftsofprometheus onboarding react 1=like 3=dislike 4=skip\n\ngiftsofprometheus onboarding finish [--query-text <text>]\n  Save the draft to the signed-in account (requires sign-in)\n  e.g. giftsofprometheus onboarding finish\n\ngiftsofprometheus inbox [--include-read]\n  Read unread messages of the agent inbox: project news and the weekly letter the user subscribed to; returned messages count as read (requires sign-in)\n  e.g. giftsofprometheus inbox\n\ngiftsofprometheus inbox subscribe [--mailing <name>]\n  Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email: mailings set, Telegram: telegram connect) (requires sign-in)\n  e.g. giftsofprometheus inbox subscribe --mailing digest\n\ngiftsofprometheus inbox unsubscribe [--mailing <name>]\n  Turn the agent inbox off (requires sign-in)\n  e.g. giftsofprometheus inbox unsubscribe\n\ngiftsofprometheus mailings\n  Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram (requires sign-in)\n  e.g. giftsofprometheus mailings\n\ngiftsofprometheus mailings set <mailing> <state> [--channel <channel>]\n  Turn a mailing on or off by email or in the agent inbox (Telegram: telegram connect) (requires sign-in)\n  e.g. giftsofprometheus mailings set digest off\n\ngiftsofprometheus telegram connect [--wait] [--timeout <seconds>]\n  Get a one-time link that links the user's Telegram to the bot (turns both mailings on in Telegram); a repeat returns the same link while it lives, so the user never gets one that no longer works (requires sign-in)\n  e.g. giftsofprometheus telegram connect\n\ngiftsofprometheus telegram status [--wait] [--timeout <seconds>]\n  Whether Telegram is linked, and its mailings (requires sign-in)\n  e.g. giftsofprometheus telegram status\n\ngiftsofprometheus suggest <text...> [--link <url>…] [--query <query>]\n  Send the catalog editor what the user misses: a task, topic or question without talks, and links to talks worth adding. The editor reads every request; at most 5 a day (requires sign-in)\n  e.g. giftsofprometheus suggest --query 'voice agents latency' -- 'Talks on latency of voice agents'\n\ngiftsofprometheus feedback <text...> [--command <command>]\n  Tell the Gifts of Prometheus project where this CLI let the agent down: an error that made no sense, a missing option, a wrong result. Sent with the user's session when signed in, so the project sees whose it is; keep the user's data out of the text. A JSON error of the CLI carries a ready feedback command\n  e.g. giftsofprometheus feedback --command 'talks search' -- 'An empty result for a Russian query did not say to try English'\n\ngiftsofprometheus feed\n  Get personalized recommendations (requires sign-in)\n  e.g. giftsofprometheus feed\n\ngiftsofprometheus share create --title <title> --question <question> --file <path> [--dry-run]\n  Upload an answer as a private draft; prints the preview link that only the signed-in user can open (requires sign-in)\n  e.g. giftsofprometheus share create --title 'Evals of agents' --question 'How do teams evaluate agents?' --file answer.md\n\ngiftsofprometheus share publish <id> [--visibility <mode>] [--password <password>] [--confirm]\n  Publish a draft: by default anyone with the link can open it, not search engines (requires sign-in)\n  e.g. giftsofprometheus share publish <id>\n\ngiftsofprometheus share list\n  The user's drafts and published pages (requires sign-in)\n  e.g. giftsofprometheus share list\n\ngiftsofprometheus share get <id>\n  One page with its Markdown, for an update (requires sign-in)\n  e.g. giftsofprometheus share get <id>\n\ngiftsofprometheus share update <id> [--title <title>] [--question <question>] [--file <path>] [--dry-run]\n  Replace the content of a page; the address stays, no history is kept (requires sign-in)\n  e.g. giftsofprometheus share update <id> --file answer.md\n\ngiftsofprometheus share visibility <id> <mode> [--password <password>] [--confirm]\n  Change who can open a page: unlisted, password or public (requires sign-in)\n  e.g. giftsofprometheus share visibility <id> unlisted\n\ngiftsofprometheus share delete <id> [--confirm]\n  Delete a page: its address then answers that the author removed it. Needs --confirm: without it nothing is deleted (exit 3) (requires sign-in)\n  e.g. giftsofprometheus share delete <id> --confirm\n\ngiftsofprometheus request <path>\n  Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile\n  e.g. giftsofprometheus request /api/knowledge/talks/<slug>/state\n\ngiftsofprometheus skill [--path]\n  Print the agent skill that matches this CLI version\n  e.g. giftsofprometheus skill\n\ngiftsofprometheus skill update [--force]\n  Replace installed copies of the skill that are older than this CLI; a custom description is kept\n  e.g. giftsofprometheus skill update\n\ngiftsofprometheus skill topics\n  List the topics of the skill: the details of each kind of task, read one with skill read\n  e.g. giftsofprometheus skill topics\n\ngiftsofprometheus skill read <topic> [--lines <from:to>]\n  Read one topic of the skill, or the lines of it given by --lines\n  e.g. giftsofprometheus skill read answer\n\ngiftsofprometheus skill search <words...>\n  Find the topics of the skill and their lines in which every word of the query starts a word; else the lines with the most of them\n  e.g. giftsofprometheus skill search 'public page'\n\ngiftsofprometheus skill personalize --file <path> [--reading <answer>]\n  Add the user's topics (ten words at most) to the description of the skill copy at --file: their interests, then topics from their reading once they agreed (requires sign-in)\n  e.g. giftsofprometheus skill personalize --file ~/.claude/skills/giftsofprometheus\n",
+    "stderr": "",
+    "requests": []
+  },
+  "ask --json": {
+    "code": 0,
+    "stdout": "{\"recId\":\"00000000-0000-4000-8000-000000000001\",\"items\":[{\"talk\":{\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true},\"passages\":[{\"startMs\":300000,\"endMs\":330000,\"chapter\":\"The harness\",\"text\":\"A harness is the loop around the model.\",\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001&t=300\",\"from\":\"5:00\",\"to\":\"5:30\"}]}]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/passages?q=harness+engineering&q=agent+harness",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "ask --text": {
+    "code": 0,
+    "stdout": "1. Harness Engineering for Coding Agents\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\n\n   [5:00] The harness\n   A harness is the loop around the model.\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001&t=300\n\nopen one: giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\nsave one: giftsofprometheus favorites add <slug> --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/passages?q=harness+engineering&q=agent+harness",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks list --json": {
+    "code": 0,
+    "stdout": "{\"items\":[{\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"description\":\"TL;DR: Harness Engineering for Coding Agents in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true},{\"id\":17,\"slug\":\"evals-in-practice\",\"title\":\"Evals in Practice\",\"description\":\"TL;DR: Evals in Practice in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\"}],\"page\":1,\"totalPages\":3,\"total\":6,\"recId\":\"00000000-0000-4000-8000-000000000001\",\"nextPage\":2}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?page=1",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks list --text": {
+    "code": 0,
+    "stdout": "1. Harness Engineering for Coding Agents  ★ saved\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Harness Engineering for Coding Agents in one sentence.\n   Why: Matches your interest in agents\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\n\n2. Evals in Practice\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Evals in Practice in one sentence.\n   https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\n\nPage 1 of 3 · 6 talks · next: giftsofprometheus talks list --page 2\nopen one: giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\nsave one: giftsofprometheus favorites add <slug> --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?page=1",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks list page --json": {
+    "code": 0,
+    "stdout": "{\"items\":[{\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"description\":\"TL;DR: Harness Engineering for Coding Agents in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true},{\"id\":17,\"slug\":\"evals-in-practice\",\"title\":\"Evals in Practice\",\"description\":\"TL;DR: Evals in Practice in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\"}],\"page\":2,\"totalPages\":3,\"total\":6,\"recId\":\"00000000-0000-4000-8000-000000000001\",\"nextPage\":3}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?page=2",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks list page --text": {
+    "code": 0,
+    "stdout": "1. Harness Engineering for Coding Agents  ★ saved\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Harness Engineering for Coding Agents in one sentence.\n   Why: Matches your interest in agents\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\n\n2. Evals in Practice\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Evals in Practice in one sentence.\n   https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\n\nPage 2 of 3 · 6 talks · next: giftsofprometheus talks list --page 3\nopen one: giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\nsave one: giftsofprometheus favorites add <slug> --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?page=2",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks search --json": {
+    "code": 0,
+    "stdout": "{\"items\":[{\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"description\":\"TL;DR: Harness Engineering for Coding Agents in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true},{\"id\":17,\"slug\":\"evals-in-practice\",\"title\":\"Evals in Practice\",\"description\":\"TL;DR: Evals in Practice in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\"}],\"page\":1,\"totalPages\":3,\"total\":6,\"recId\":\"00000000-0000-4000-8000-000000000001\",\"matches\":{\"organizers\":[],\"events\":[{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\",\"talks\":40,\"url\":\"https://giftsofprometheus.com/events/aie-2026\"}],\"speakers\":[],\"topics\":[]},\"nextPage\":2}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?q=harness&page=1",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks search --text": {
+    "code": 0,
+    "stdout": "Matches by name\nConferences\n  AI Engineer World’s Fair 2026 · 40 talks\n    giftsofprometheus talks list --event aie-2026\n\n1. Harness Engineering for Coding Agents  ★ saved\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Harness Engineering for Coding Agents in one sentence.\n   Why: Matches your interest in agents\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\n\n2. Evals in Practice\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Evals in Practice in one sentence.\n   https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\n\nPage 1 of 3 · 6 talks · next: giftsofprometheus talks search --page 2 -- 'harness'\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?q=harness&page=1",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks search empty --json": {
+    "code": 0,
+    "stdout": "{\"next\":[\"no talk has every word; shorter queries from these words: 'agents' (12); run giftsofprometheus talks search -- 'agents'. Then, a task or a question is searched in the transcripts: giftsofprometheus ask --q '<in the user language>' -- '<the core in English>'. Last, if the catalog lacks the topic, offer to send it to the editor (giftsofprometheus suggest --query 'nothing' -- '<the request in the user words>') and send only the text the user agreed to.\"],\"items\":[],\"page\":1,\"totalPages\":0,\"total\":0,\"recId\":\"00000000-0000-4000-8000-000000000001\",\"alternatives\":[{\"q\":\"agents\",\"total\":12}],\"nextPage\":null}\n",
+    "stderr": "Next: no talk has every word; shorter queries from these words: 'agents' (12); run giftsofprometheus talks search -- 'agents'. Then, a task or a question is searched in the transcripts: giftsofprometheus ask --q '<in the user language>' -- '<the core in English>'. Last, if the catalog lacks the topic, offer to send it to the editor (giftsofprometheus suggest --query 'nothing' -- '<the request in the user words>') and send only the text the user agreed to.\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?q=nothing&page=1",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks search empty --text": {
+    "code": 0,
+    "stdout": "Nothing found. Search the transcripts instead: giftsofprometheus ask -- 'nothing'\n\nShorter queries from these words:\n  giftsofprometheus talks search -- 'agents'  (12 talks)\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks?q=nothing&page=1",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks get --json": {
+    "code": 0,
+    "stdout": "{\"next\":[\"the full transcript — giftsofprometheus talks content harness-engineering\"],\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"description\":\"TL;DR: Harness Engineering for Coding Agents in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true,\"chapters\":[{\"title\":\"Intro\",\"startMs\":0,\"from\":\"0:00\"},{\"title\":\"The harness\",\"startMs\":300000,\"from\":\"5:00\"}],\"transcriptSegments\":120,\"videoUrl\":\"https://www.youtube.com/watch?v=harness-engineering\"}\n",
+    "stderr": "Next: the full transcript — giftsofprometheus talks content harness-engineering\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks get --text": {
+    "code": 0,
+    "stdout": "Harness Engineering for Coding Agents\nAI Engineer World’s Fair 2026 · 26 min\nDex Horthy, CEO, HumanLayer\nAna Lee, company not listed\nTopics: Agents\n\nTL;DR: Harness Engineering for Coding Agents in one sentence.\n\nThe second paragraph of the summary.\n\nPage:  https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\nVideo: https://www.youtube.com/watch?v=harness-engineering\n",
+    "stderr": "Next: the full transcript — giftsofprometheus talks content harness-engineering\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks get missing --json": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"No talk with this slug\",\"status\":404,\"code\":\"talk_not_found\",\"nextStep\":\"Search with talks search\"}}\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/missing",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks get missing --text": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "No talk with this slug\nNext: Search with talks search\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/missing",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks get broken --json": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"internal\",\"status\":500,\"feedback\":\"giftsofprometheus feedback --command 'talks get' -- '<what went wrong and what you expected>'\"}}\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/broken",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks get broken --text": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "internal\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/broken",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks content --json": {
+    "code": 0,
+    "stdout": "{\"next\":[\"similar talks — giftsofprometheus talks similar harness-engineering; save it if the user asks — giftsofprometheus favorites add harness-engineering\"],\"paragraphs\":[{\"startMs\":0,\"endMs\":4000,\"text\":\"Welcome to the talk.\",\"from\":\"0:00\",\"to\":\"0:04\"},{\"startMs\":300000,\"endMs\":305000,\"text\":\"Now the harness.\",\"from\":\"5:00\",\"to\":\"5:05\"}],\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"chapters\":[{\"title\":\"Intro\",\"startMs\":0,\"from\":\"0:00\"},{\"title\":\"The harness\",\"startMs\":300000,\"from\":\"5:00\"}],\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\"}\n",
+    "stderr": "Next: similar talks — giftsofprometheus talks similar harness-engineering; save it if the user asks — giftsofprometheus favorites add harness-engineering\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/talks/harness-engineering/content?recId=00000000-0000-4000-8000-000000000001&paragraphs=1",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks content --text": {
+    "code": 0,
+    "stdout": "Harness Engineering for Coding Agents\nDex Horthy, CEO, HumanLayer; Ana Lee, company not listed\n\n## Intro\n[0:00] Welcome to the talk.\n\n## The harness\n[5:00] Now the harness.\n",
+    "stderr": "Next: similar talks — giftsofprometheus talks similar harness-engineering; save to favorites — giftsofprometheus favorites add harness-engineering --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/talks/harness-engineering/content?recId=00000000-0000-4000-8000-000000000001",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks content outline --json": {
+    "code": 0,
+    "stdout": "{\"next\":[\"similar talks — giftsofprometheus talks similar harness-engineering; save it if the user asks — giftsofprometheus favorites add harness-engineering\"],\"transcriptSegments\":120,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"chapters\":[{\"title\":\"Intro\",\"startMs\":0,\"from\":\"0:00\"},{\"title\":\"The harness\",\"startMs\":300000,\"from\":\"5:00\"}],\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\"}\n",
+    "stderr": "Next: similar talks — giftsofprometheus talks similar harness-engineering; save it if the user asks — giftsofprometheus favorites add harness-engineering\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/talks/harness-engineering/content?part=outline",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks content outline --text": {
+    "code": 0,
+    "stdout": "Harness Engineering for Coding Agents\nDex Horthy, CEO, HumanLayer; Ana Lee, company not listed\n\n    0:00  Intro\n    5:00  The harness\n\n120 transcript segments\n",
+    "stderr": "Next: similar talks — giftsofprometheus talks similar harness-engineering; save to favorites — giftsofprometheus favorites add harness-engineering\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/talks/harness-engineering/content?part=outline",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks similar --json": {
+    "code": 0,
+    "stdout": "{\"next\":[\"open one with giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\"],\"recId\":\"00000000-0000-4000-8000-000000000001\",\"items\":[{\"id\":17,\"slug\":\"evals-in-practice\",\"title\":\"Evals in Practice\",\"description\":\"TL;DR: Evals in Practice in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\"}]}\n",
+    "stderr": "Next: open one with giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering/similar",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks similar --text": {
+    "code": 0,
+    "stdout": "1. Evals in Practice\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Evals in Practice in one sentence.\n   https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\n\nopen one: giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\nsave one: giftsofprometheus favorites add <slug> --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering/similar",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks react --json": {
+    "code": 0,
+    "stdout": "{\"recorded\":1}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/events",
+        "body": [
+          {
+            "id": "<uuid>",
+            "type": "like",
+            "talkId": 19,
+            "context": "similar",
+            "recId": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks react --text": {
+    "code": 0,
+    "stdout": "Recorded: like for harness-engineering.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/events",
+        "body": [
+          {
+            "id": "<uuid>",
+            "type": "like",
+            "talkId": 19,
+            "context": "similar",
+            "recId": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "talks react bad value --json": {
+    "code": 2,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"command-argument value 'love' is invalid for argument 'reaction'. Allowed choices are like, dislike, not-interested, clear.\",\"status\":2,\"code\":\"invalid_usage\"}}\n",
+    "requests": []
+  },
+  "talks react bad value --text": {
+    "code": 2,
+    "stdout": "",
+    "stderr": "error: command-argument value 'love' is invalid for argument 'reaction'. Allowed choices are like, dislike, not-interested, clear.\n",
+    "requests": []
+  },
+  "favorites list --json": {
+    "code": 0,
+    "stdout": "{\"items\":[{\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"description\":\"TL;DR: Harness Engineering for Coding Agents in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true}],\"page\":1,\"totalPages\":1,\"nextPage\":null}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/favorites?page=1&limit=20",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "favorites list --text": {
+    "code": 0,
+    "stdout": "1. Harness Engineering for Coding Agents  ★ saved\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Harness Engineering for Coding Agents in one sentence.\n   Why: Matches your interest in agents\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\n\nPage 1 of 1\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/favorites?page=1&limit=20",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "favorites add --json": {
+    "code": 0,
+    "stdout": "{\"recorded\":1}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/events",
+        "body": [
+          {
+            "id": "<uuid>",
+            "type": "bookmark",
+            "talkId": 19,
+            "context": "similar",
+            "recId": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "favorites add --text": {
+    "code": 0,
+    "stdout": "Saved harness-engineering to favorites.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/events",
+        "body": [
+          {
+            "id": "<uuid>",
+            "type": "bookmark",
+            "talkId": 19,
+            "context": "similar",
+            "recId": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "favorites remove --json": {
+    "code": 0,
+    "stdout": "{\"recorded\":1}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/events",
+        "body": [
+          {
+            "id": "<uuid>",
+            "type": "unbookmark",
+            "talkId": 19,
+            "context": "talk_page"
+          }
+        ],
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "favorites remove --text": {
+    "code": 0,
+    "stdout": "Removed harness-engineering from favorites.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/events",
+        "body": [
+          {
+            "id": "<uuid>",
+            "type": "unbookmark",
+            "talkId": 19,
+            "context": "talk_page"
+          }
+        ],
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "profile get --json": {
+    "code": 0,
+    "stdout": "{\"interests\":[{\"topic\":\"agents\",\"level\":\"high\"},{\"topic\":\"rag\",\"level\":\"not_interested\"}],\"inferredInterests\":[{\"topic\":\"evals\",\"score\":0.8,\"basis\":{\"talks\":3,\"episodes\":0}}],\"queryText\":\"building a support agent\",\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\",\"section\":\"Engineering\"}]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "profile get --text": {
+    "code": 0,
+    "stdout": "Current task: building a support agent\n\nVery interested:\n  Agents\n\nNot interested:\n  rag\n\nFrom your activity (not saved):\n  evals — 3 talks\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "profile update --json": {
+    "code": 0,
+    "stdout": "{\"interests\":[{\"topic\":\"agents\",\"level\":\"high\"},{\"topic\":\"evals\",\"level\":\"high\"}],\"queryText\":\"building a support agent\",\"inferredInterests\":[],\"topics\":[]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "PUT /api/knowledge/profile",
+        "body": {
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "high"
+            },
+            {
+              "topic": "evals",
+              "level": "high"
+            }
+          ],
+          "queryText": "building a support agent"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "profile update --text": {
+    "code": 0,
+    "stdout": "Profile updated. See it with: giftsofprometheus profile get\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "PUT /api/knowledge/profile",
+        "body": {
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "high"
+            },
+            {
+              "topic": "evals",
+              "level": "high"
+            }
+          ],
+          "queryText": "building a support agent"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "profile update dry run --json": {
+    "code": 0,
+    "stdout": "{\"dryRun\":true,\"request\":{\"method\":\"PUT\",\"path\":\"/api/knowledge/profile\",\"body\":{\"interests\":[{\"topic\":\"agents\",\"level\":\"high\"},{\"topic\":\"rag\",\"level\":\"not_interested\"}],\"queryText\":\"voice agents\"}},\"note\":\"The input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "profile update dry run --text": {
+    "code": 0,
+    "stdout": "Dry run: nothing was sent. The call would be PUT /api/knowledge/profile with:\n{\n  \"interests\": [\n    {\n      \"topic\": \"agents\",\n      \"level\": \"high\"\n    },\n    {\n      \"topic\": \"rag\",\n      \"level\": \"not_interested\"\n    }\n  ],\n  \"queryText\": \"voice agents\"\n}\nThe input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding topics --json": {
+    "code": 0,
+    "stdout": "{\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\",\"section\":\"Engineering\"},{\"slug\":\"rag\",\"title\":\"RAG\",\"section\":\"Engineering\"}]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/topics",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding topics --text": {
+    "code": 0,
+    "stdout": "Agents  agents\nRAG  rag\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/topics",
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding deck --json": {
+    "code": 0,
+    "stdout": "{\"draftId\":\"<uuid>\",\"deck\":[{\"n\":1,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"summary\":\"Harness Engineering for Coding Agents: what it covers.\",\"speakers\":[\"Dex Horthy\"],\"topics\":[\"Agents\"],\"event\":\"AI Engineer World’s Fair 2026\",\"url\":\"https://giftsofprometheus.com/talks/harness-engineering\"},{\"n\":2,\"slug\":\"evals-in-practice\",\"title\":\"Evals in Practice\",\"summary\":\"Evals in Practice: what it covers.\",\"speakers\":[\"Dex Horthy\"],\"topics\":[\"Agents\"],\"event\":\"AI Engineer World’s Fair 2026\",\"url\":\"https://giftsofprometheus.com/talks/evals-in-practice\"}]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/onboarding/deck",
+        "body": {
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "interested"
+            }
+          ]
+        },
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding deck --text": {
+    "code": 0,
+    "stdout": "1. Harness Engineering for Coding Agents\n   Dex Horthy · AI Engineer World’s Fair 2026\n   Harness Engineering for Coding Agents: what it covers.\n   https://giftsofprometheus.com/talks/harness-engineering\n\n2. Evals in Practice\n   Dex Horthy · AI Engineer World’s Fair 2026\n   Evals in Practice: what it covers.\n   https://giftsofprometheus.com/talks/evals-in-practice\n\nJudge the talks by number: giftsofprometheus onboarding react 1=like 2=dislike\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/onboarding/deck",
+        "body": {
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "interested"
+            }
+          ]
+        },
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding react --json": {
+    "code": 0,
+    "stdout": "{\"preview\":[{\"slug\":\"agent-memory\",\"title\":\"Agent Memory\",\"summary\":\"Agent Memory: what it covers.\",\"speakers\":[\"Dex Horthy\"],\"topics\":[\"Agents\"],\"event\":\"AI Engineer World’s Fair 2026\",\"url\":\"https://giftsofprometheus.com/talks/agent-memory\",\"reason\":\"Close to what you liked\"}],\"answered\":[{\"n\":1,\"reaction\":\"like\"},{\"n\":2,\"reaction\":\"dislike\"}],\"unanswered\":[]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/onboarding/preview",
+        "body": {
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "interested"
+            }
+          ],
+          "reactions": [
+            {
+              "talkId": 19,
+              "reaction": "like"
+            },
+            {
+              "talkId": 17,
+              "reaction": "dislike"
+            }
+          ],
+          "shownTalkIds": [
+            19,
+            17
+          ]
+        },
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding react --text": {
+    "code": 0,
+    "stdout": "Recommendations for these answers:\n\n1. Agent Memory\n   Dex Horthy · AI Engineer World’s Fair 2026\n   Agent Memory: what it covers.\n   Why: Close to what you liked\n   https://giftsofprometheus.com/talks/agent-memory\n\nSave to the account: giftsofprometheus onboarding finish\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/onboarding/preview",
+        "body": {
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "interested"
+            }
+          ],
+          "reactions": [
+            {
+              "talkId": 19,
+              "reaction": "like"
+            },
+            {
+              "talkId": 17,
+              "reaction": "dislike"
+            }
+          ],
+          "shownTalkIds": [
+            19,
+            17
+          ]
+        },
+        "authorization": null,
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding finish --json": {
+    "code": 0,
+    "stdout": "{\"saved\":true,\"mailings\":{\"email\":{\"digest\":true,\"updates\":false},\"agent\":{\"digest\":false,\"updates\":false},\"telegram\":{\"linked\":true,\"mailings\":{\"digest\":true,\"updates\":false}}}}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/onboarding",
+        "body": {
+          "draftId": "<uuid>",
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "interested"
+            }
+          ],
+          "reactions": []
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "GET /api/knowledge/mailings",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "onboarding finish --text": {
+    "code": 0,
+    "stdout": "Saved to your account. Recommendations: giftsofprometheus feed\n\nEmail: weekly letter on, project news off.\nAgent inbox: weekly letter off, project news off.\nTelegram: weekly letter on, project news off.\n\nThe weekly letter is a selection of new talks for the user's interests. Channels: giftsofprometheus mailings set digest on|off --channel email|agent, giftsofprometheus telegram connect.\nAlso: answers published as pages (giftsofprometheus share), AI conference calendar <service>/events, articles <service>/articles, docs <service>/docs, Telegram channel https://t.me/giftsofprometheus.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/onboarding",
+        "body": {
+          "draftId": "<uuid>",
+          "interests": [
+            {
+              "topic": "agents",
+              "level": "interested"
+            }
+          ],
+          "reactions": []
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "GET /api/knowledge/mailings",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "inbox --json": {
+    "code": 0,
+    "stdout": "{\"note\":\"Messages of the project for you.\",\"subscribed\":{\"digest\":true,\"updates\":false},\"messages\":[{\"id\":\"m1\",\"mailing\":\"digest\",\"title\":\"Letter of the week\",\"body\":\"Three talks on evals.\\nRead them.\",\"sentAt\":\"2025-03-19T09:00:00.000Z\"}],\"remaining\":2,\"recent\":[]}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/inbox",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "inbox --text": {
+    "code": 0,
+    "stdout": "Messages of the project for you.\n\nLetter of the week — Weekly letter, 2025-03-19\nThree talks on evals.\nRead them.\n\n2 more unread: run inbox again.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/inbox",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "inbox subscribe --json": {
+    "code": 0,
+    "stdout": "{\"subscribed\":{\"digest\":true,\"updates\":false}}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/inbox/subscription",
+        "body": {
+          "on": true,
+          "mailing": "digest"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "inbox subscribe --text": {
+    "code": 0,
+    "stdout": "Agent inbox: project news off, weekly letter on.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/inbox/subscription",
+        "body": {
+          "on": true,
+          "mailing": "digest"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "inbox unsubscribe --json": {
+    "code": 0,
+    "stdout": "{\"subscribed\":{\"digest\":false,\"updates\":false}}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/inbox/subscription",
+        "body": {
+          "on": false,
+          "mailing": "all"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "inbox unsubscribe --text": {
+    "code": 0,
+    "stdout": "Agent inbox: project news off, weekly letter off.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/inbox/subscription",
+        "body": {
+          "on": false,
+          "mailing": "all"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "mailings --json": {
+    "code": 0,
+    "stdout": "{\"email\":{\"digest\":true,\"updates\":false},\"agent\":{\"digest\":false,\"updates\":false},\"telegram\":{\"linked\":true,\"mailings\":{\"digest\":true,\"updates\":false}}}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/mailings",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "mailings --text": {
+    "code": 0,
+    "stdout": "Email: weekly letter on, project news off.\nAgent inbox: weekly letter off, project news off.\nTelegram: weekly letter on, project news off.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/mailings",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "mailings set --json": {
+    "code": 0,
+    "stdout": "{\"channel\":\"agent\",\"subscribed\":{\"digest\":false,\"updates\":false}}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/mailings",
+        "body": {
+          "mailing": "all",
+          "on": false,
+          "channel": "agent"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "mailings set --text": {
+    "code": 0,
+    "stdout": "Agent inbox: weekly letter off, project news off.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/mailings",
+        "body": {
+          "mailing": "all",
+          "on": false,
+          "channel": "agent"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "telegram connect --json": {
+    "code": 3,
+    "stdout": "{\"status\":\"pending\",\"url\":\"https://t.me/gop_bot?start=abc\",\"code\":null,\"expiresAt\":\"2025-03-20T10:15:00.000Z\",\"nextStep\":\"Give the user the link in one message: open it in Telegram and press Start; linking turns on project news and the weekly letter there. End your turn; when they reply, run `giftsofprometheus telegram status --wait`.\",\"linked\":null,\"link\":{\"url\":\"https://t.me/gop_bot?start=abc\",\"expiresAt\":\"2025-03-20T10:15:00.000Z\"}}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/telegram/link",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "telegram connect --text": {
+    "code": 3,
+    "stdout": "Open this link in Telegram and press Start (it works once, for 15 minutes):\nhttps://t.me/gop_bot?start=abc\nLinking turns on project news and the weekly letter in Telegram.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/telegram/link",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "telegram status --json": {
+    "code": 0,
+    "stdout": "{\"linked\":{\"username\":\"ann\",\"mailings\":{\"digest\":true,\"updates\":false}},\"link\":null}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/telegram",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "telegram status --text": {
+    "code": 0,
+    "stdout": "Telegram is linked as @ann: project news off, weekly letter on. Unlink on https://giftsofprometheus.com/account or in the bot.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/telegram",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "suggest --json": {
+    "code": 0,
+    "stdout": "{\"id\":7}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/requests",
+        "body": {
+          "text": "Talks on latency of voice agents",
+          "links": [],
+          "query": "voice agents latency"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "suggest --text": {
+    "code": 0,
+    "stdout": "Sent to the editor (request 7). The editor reads every request personally; an answer, if any, comes by email.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/requests",
+        "body": {
+          "text": "Talks on latency of voice agents",
+          "links": [],
+          "query": "voice agents latency"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "feedback --json": {
+    "code": 0,
+    "stdout": "{\"id\":8}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/feedback",
+        "body": {
+          "text": "An empty result did not say to try English",
+          "command": "talks search",
+          "version": "<version>"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "feedback --text": {
+    "code": 0,
+    "stdout": "Thank you: the feedback reached the project.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/knowledge/feedback",
+        "body": {
+          "text": "An empty result did not say to try English",
+          "command": "talks search",
+          "version": "<version>"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "feed --json": {
+    "code": 0,
+    "stdout": "{\"items\":[{\"id\":19,\"slug\":\"harness-engineering\",\"title\":\"Harness Engineering for Coding Agents\",\"description\":\"TL;DR: Harness Engineering for Coding Agents in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\",\"reason\":\"Matches your interest in agents\",\"bookmarked\":true},{\"id\":17,\"slug\":\"evals-in-practice\",\"title\":\"Evals in Practice\",\"description\":\"TL;DR: Evals in Practice in one sentence.\\n\\nThe second paragraph of the summary.\",\"speakers\":[{\"name\":\"Dex Horthy\",\"slug\":\"dex-horthy\",\"organization\":\"HumanLayer\",\"jobTitle\":\"CEO\"},{\"organization\":null,\"name\":\"Ana Lee\",\"slug\":\"ana-lee\",\"jobTitle\":null,\"organizationNote\":\"no company in the data\"}],\"topics\":[{\"slug\":\"agents\",\"title\":\"Agents\"}],\"event\":{\"slug\":\"aie-2026\",\"name\":\"AI Engineer World’s Fair 2026\"},\"durationMs\":1530000,\"url\":\"https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\"}],\"recId\":\"00000000-0000-4000-8000-000000000001\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/feed",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "feed --text": {
+    "code": 0,
+    "stdout": "1. Harness Engineering for Coding Agents  ★ saved\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Harness Engineering for Coding Agents in one sentence.\n   Why: Matches your interest in agents\n   https://giftsofprometheus.com/talks/harness-engineering?rec=00000000-0000-4000-8000-000000000001\n\n2. Evals in Practice\n   Dex Horthy (HumanLayer), Ana Lee · AI Engineer World’s Fair 2026 · 26 min\n   TL;DR: Evals in Practice in one sentence.\n   https://giftsofprometheus.com/talks/evals-in-practice?rec=00000000-0000-4000-8000-000000000001\n\nopen one: giftsofprometheus talks content <slug> --rec-id 00000000-0000-4000-8000-000000000001\nsave one: giftsofprometheus favorites add <slug> --rec-id 00000000-0000-4000-8000-000000000001\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/feed",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share create --json": {
+    "code": 0,
+    "stdout": "{\"next\":[\"Give the user previewUrl to check the draft. Publish only after the user agrees: share publish <id>\"],\"id\":\"abcdefghijkm\",\"url\":\"https://giftsofprometheus.com/shared/abcdefghijkm\",\"status\":\"draft\",\"visibility\":\"unlisted\",\"hasPassword\":false,\"title\":\"Evals of agents\",\"talks\":2,\"warnings\":[{\"kind\":\"email\",\"excerpt\":\"write to a@example.com\"}],\"updatedAt\":\"2025-03-20T10:00:00.000Z\",\"expiresAt\":\"2025-04-19T10:00:00.000Z\",\"preview\":\"https://giftsofprometheus.com/shared/abcdefghijkm?preview=1\"}\n",
+    "stderr": "Give the user previewUrl to check the draft. Publish only after the user agrees: share publish <id>\n",
+    "requests": [
+      {
+        "route": "POST /api/account/shared-answers",
+        "body": {
+          "title": "Evals of agents",
+          "question": "How do teams evaluate agents?",
+          "markdown": "# Evals\n\nText.\n",
+          "cliVersion": "<version>"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share create --text": {
+    "code": 0,
+    "stdout": "Evals of agents\nDraft (only you can open it): https://giftsofprometheus.com/shared/abcdefghijkm\nDeleted on 2025-04-19 unless published\nCites 2 catalog talks\n\nCheck before publishing:\n  email: write to a@example.com\n",
+    "stderr": "Check the draft at the link above, then publish it with: share publish <id>\n",
+    "requests": [
+      {
+        "route": "POST /api/account/shared-answers",
+        "body": {
+          "title": "Evals of agents",
+          "question": "How do teams evaluate agents?",
+          "markdown": "# Evals\n\nText.\n",
+          "cliVersion": "<version>"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share create dry run --json": {
+    "code": 0,
+    "stdout": "{\"dryRun\":true,\"request\":{\"method\":\"POST\",\"path\":\"/api/account/shared-answers\",\"body\":{\"title\":\"Evals\",\"question\":\"How?\",\"cliVersion\":\"<version>\",\"markdown\":{\"bytes\":15,\"start\":\"# Evals\\n\\nText.\\n\"}}},\"note\":\"The input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call\"}\n",
+    "stderr": "",
+    "requests": []
+  },
+  "share create dry run --text": {
+    "code": 0,
+    "stdout": "Dry run: nothing was sent. The call would be POST /api/account/shared-answers with:\n{\n  \"title\": \"Evals\",\n  \"question\": \"How?\",\n  \"cliVersion\": \"<version>\",\n  \"markdown\": {\n    \"bytes\": 15,\n    \"start\": \"# Evals\\n\\nText.\\n\"\n  }\n}\nThe input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call\n",
+    "stderr": "",
+    "requests": []
+  },
+  "share publish --json": {
+    "code": 0,
+    "stdout": "{\"id\":\"abcdefghijkm\",\"url\":\"https://giftsofprometheus.com/shared/abcdefghijkm\",\"status\":\"published\",\"visibility\":\"unlisted\",\"hasPassword\":false,\"title\":\"Evals of agents\",\"talks\":2,\"warnings\":[{\"kind\":\"email\",\"excerpt\":\"write to a@example.com\"}],\"updatedAt\":\"2025-03-20T10:00:00.000Z\",\"expiresAt\":\"2025-04-19T10:00:00.000Z\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/account/shared-answers/abcdefghijkm/publish",
+        "body": {},
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share publish --text": {
+    "code": 0,
+    "stdout": "Evals of agents\nPublished, anyone with the link: https://giftsofprometheus.com/shared/abcdefghijkm\nDeleted on 2025-04-19 unless published\nCites 2 catalog talks\n\nThe upload check found:\n  email: write to a@example.com\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "POST /api/account/shared-answers/abcdefghijkm/publish",
+        "body": {},
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share list --json": {
+    "code": 0,
+    "stdout": "{\"items\":[{\"id\":\"abcdefghijkm\",\"url\":\"https://giftsofprometheus.com/shared/abcdefghijkm\",\"status\":\"draft\",\"visibility\":\"unlisted\",\"hasPassword\":false,\"title\":\"Evals of agents\",\"talks\":2,\"warnings\":[{\"kind\":\"email\",\"excerpt\":\"write to a@example.com\"}],\"updatedAt\":\"2025-03-20T10:00:00.000Z\",\"expiresAt\":\"2025-04-19T10:00:00.000Z\"}],\"nextPage\":null}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/account/shared-answers",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share list --text": {
+    "code": 0,
+    "stdout": "Evals of agents\n  draft · https://giftsofprometheus.com/shared/abcdefghijkm · 2025-03-20\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/account/shared-answers",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share get --json": {
+    "code": 0,
+    "stdout": "{\"id\":\"abcdefghijkm\",\"url\":\"https://giftsofprometheus.com/shared/abcdefghijkm\",\"status\":\"draft\",\"visibility\":\"unlisted\",\"hasPassword\":false,\"title\":\"Evals of agents\",\"talks\":2,\"warnings\":[{\"kind\":\"email\",\"excerpt\":\"write to a@example.com\"}],\"updatedAt\":\"2025-03-20T10:00:00.000Z\",\"expiresAt\":\"2025-04-19T10:00:00.000Z\",\"question\":\"How do teams evaluate agents?\",\"markdown\":\"# Evals\\n\\nText.\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/account/shared-answers/abcdefghijkm",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share get --text": {
+    "code": 0,
+    "stdout": "Evals of agents\nDraft (only you can open it): https://giftsofprometheus.com/shared/abcdefghijkm\nDeleted on 2025-04-19 unless published\nCites 2 catalog talks\n\nCheck before publishing:\n  email: write to a@example.com\n\nQuestion: How do teams evaluate agents?\n\n# Evals\n\nText.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/account/shared-answers/abcdefghijkm",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share update --json": {
+    "code": 0,
+    "stdout": "{\"id\":\"abcdefghijkm\",\"url\":\"https://giftsofprometheus.com/shared/abcdefghijkm\",\"status\":\"draft\",\"visibility\":\"unlisted\",\"hasPassword\":false,\"title\":\"New title\",\"talks\":2,\"warnings\":[{\"kind\":\"email\",\"excerpt\":\"write to a@example.com\"}],\"updatedAt\":\"2025-03-20T10:00:00.000Z\",\"expiresAt\":\"2025-04-19T10:00:00.000Z\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "PATCH /api/account/shared-answers/abcdefghijkm",
+        "body": {
+          "title": "New title"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share update --text": {
+    "code": 0,
+    "stdout": "New title\nDraft (only you can open it): https://giftsofprometheus.com/shared/abcdefghijkm\nDeleted on 2025-04-19 unless published\nCites 2 catalog talks\n\nCheck before publishing:\n  email: write to a@example.com\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "PATCH /api/account/shared-answers/abcdefghijkm",
+        "body": {
+          "title": "New title"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share visibility --json": {
+    "code": 0,
+    "stdout": "{\"id\":\"abcdefghijkm\",\"url\":\"https://giftsofprometheus.com/shared/abcdefghijkm\",\"status\":\"published\",\"visibility\":\"unlisted\",\"hasPassword\":false,\"title\":\"Evals of agents\",\"talks\":2,\"warnings\":[{\"kind\":\"email\",\"excerpt\":\"write to a@example.com\"}],\"updatedAt\":\"2025-03-20T10:00:00.000Z\",\"expiresAt\":\"2025-04-19T10:00:00.000Z\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "PATCH /api/account/shared-answers/abcdefghijkm/visibility",
+        "body": {
+          "visibility": "unlisted"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share visibility --text": {
+    "code": 0,
+    "stdout": "Evals of agents\nPublished, anyone with the link: https://giftsofprometheus.com/shared/abcdefghijkm\nDeleted on 2025-04-19 unless published\nCites 2 catalog talks\n\nThe upload check found:\n  email: write to a@example.com\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "PATCH /api/account/shared-answers/abcdefghijkm/visibility",
+        "body": {
+          "visibility": "unlisted"
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share visibility public without confirm --json": {
+    "code": 3,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"A public page is indexed by search engines, so it needs --confirm\",\"status\":3,\"code\":\"public_consent_required\",\"nextStep\":\"Tell the user that anyone can find a public page in search and ask whether to make it public; only after they agree, run giftsofprometheus share visibility abcdefghijkm public --confirm\"}}\n",
+    "requests": []
+  },
+  "share visibility public without confirm --text": {
+    "code": 3,
+    "stdout": "",
+    "stderr": "A public page is indexed by search engines, so it needs --confirm\nNext: Tell the user that anyone can find a public page in search and ask whether to make it public; only after they agree, run giftsofprometheus share visibility abcdefghijkm public --confirm\n",
+    "requests": []
+  },
+  "share delete --json": {
+    "code": 0,
+    "stdout": "{\"deleted\":true}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "DELETE /api/account/shared-answers/abcdefghijkm",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share delete --text": {
+    "code": 0,
+    "stdout": "Deleted abcdefghijkm.\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "DELETE /api/account/shared-answers/abcdefghijkm",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "share delete without confirm --json": {
+    "code": 3,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"Deleting a page cannot be undone, so it needs --confirm\",\"status\":3,\"code\":\"confirmation_required\",\"nextStep\":\"Ask the user whether to delete the page abcdefghijkm; only after they agree, run giftsofprometheus share delete abcdefghijkm --confirm\"}}\n",
+    "requests": []
+  },
+  "share delete without confirm --text": {
+    "code": 3,
+    "stdout": "",
+    "stderr": "Deleting a page cannot be undone, so it needs --confirm\nNext: Ask the user whether to delete the page abcdefghijkm; only after they agree, run giftsofprometheus share delete abcdefghijkm --confirm\n",
+    "requests": []
+  },
+  "request --json": {
+    "code": 0,
+    "stdout": "{\"slug\":\"harness-engineering\",\"bookmarked\":true,\"reaction\":null}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering/state",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "request --text": {
+    "code": 0,
+    "stdout": "{\n  \"slug\": \"harness-engineering\",\n  \"bookmarked\": true,\n  \"reaction\": null\n}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/talks/harness-engineering/state",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      }
+    ]
+  },
+  "skill --json": {
+    "code": 0,
+    "stdout": "<repo>/skills/giftsofprometheus/\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill --text": {
+    "code": 0,
+    "stdout": "<repo>/skills/giftsofprometheus/\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill update --json": {
+    "code": 0,
+    "stdout": "{\"version\":\"<version>\",\"updated\":[],\"unchanged\":[]}\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill update --text": {
+    "code": 0,
+    "stdout": "No installed copies of the skill found.\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill topics --json": {
+    "code": 0,
+    "stdout": "{\"topics\":[{\"name\":\"answer\",\"summary\":\"How to answer from talks - what may be stated as coming from a talk, a link to the moment next to each claim, your own knowledge apart, practice and \\\"which to choose\\\" questions.\"},{\"name\":\"commands\",\"summary\":\"Every command of this CLI version in one line each - usage, what it does and whether it needs sign-in.\"},{\"name\":\"errors\",\"summary\":\"The error document of the CLI, what each exit code means, and what to do after a failure, a lost answer or a refused call.\"},{\"name\":\"feedback\",\"summary\":\"The agent's own feedback about this CLI - when to send it, what it holds, and what to keep out of it.\"},{\"name\":\"inbox\",\"summary\":\"Messages of the project for the user - the agent inbox, mailings by email, linking the Telegram bot, and how to relay messages.\"},{\"name\":\"onboarding\",\"summary\":\"How to build a new user's starting profile in the chat - a few questions, a deck of talks to judge, saving the profile, the weekly letter, the first feed.\"},{\"name\":\"personalize\",\"summary\":\"Personal topics in the description of this skill - when to run skill personalize, the offer to use the user's activity, and what to tell the user.\"},{\"name\":\"profile\",\"summary\":\"Changes to the user's account - favorites, ratings of talks, interests and the current task, the personal feed, and the one offer to make after an answer.\"},{\"name\":\"search\",\"summary\":\"How to find talks and passages - passage search or talk search, wordings, weak and empty results, organizers and conferences, reading transcripts, pages of results.\"},{\"name\":\"setup\",\"summary\":\"Installing and updating the CLI and this skill, the doctor command, and the output mode.\"},{\"name\":\"share\",\"summary\":\"How to publish an answer as a page on the site - what to leave out for privacy, how to write the page, draft, preview, publishing, access, editing and deleting.\"},{\"name\":\"sign-in\",\"summary\":\"How to sign the user in without leaving the chat, how to wait for a person (exit codes 3 and 4), and what to do when the code expires.\"},{\"name\":\"suggest\",\"summary\":\"Asking the catalog editor for missing talks on the user's behalf - when to offer it, what goes out, the daily limit.\"}]}\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill topics --text": {
+    "code": 0,
+    "stdout": "answer       How to answer from talks - what may be stated as coming from a talk, a link to the moment next to each claim, your own knowledge apart, practice and \"which to choose\" questions.\ncommands     Every command of this CLI version in one line each - usage, what it does and whether it needs sign-in.\nerrors       The error document of the CLI, what each exit code means, and what to do after a failure, a lost answer or a refused call.\nfeedback     The agent's own feedback about this CLI - when to send it, what it holds, and what to keep out of it.\ninbox        Messages of the project for the user - the agent inbox, mailings by email, linking the Telegram bot, and how to relay messages.\nonboarding   How to build a new user's starting profile in the chat - a few questions, a deck of talks to judge, saving the profile, the weekly letter, the first feed.\npersonalize  Personal topics in the description of this skill - when to run skill personalize, the offer to use the user's activity, and what to tell the user.\nprofile      Changes to the user's account - favorites, ratings of talks, interests and the current task, the personal feed, and the one offer to make after an answer.\nsearch       How to find talks and passages - passage search or talk search, wordings, weak and empty results, organizers and conferences, reading transcripts, pages of results.\nsetup        Installing and updating the CLI and this skill, the doctor command, and the output mode.\nshare        How to publish an answer as a page on the site - what to leave out for privacy, how to write the page, draft, preview, publishing, access, editing and deleting.\nsign-in      How to sign the user in without leaving the chat, how to wait for a person (exit codes 3 and 4), and what to do when the code expires.\nsuggest      Asking the catalog editor for missing talks on the user's behalf - when to offer it, what goes out, the daily limit.\n\nRead one: giftsofprometheus skill read <topic>\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill read --json": {
+    "code": 0,
+    "stdout": "{\"name\":\"answer\",\"summary\":\"How to answer from talks - what may be stated as coming from a talk, a link to the moment next to each claim, your own knowledge apart, practice and \\\"which to choose\\\" questions.\",\"lines\":{\"from\":1,\"to\":5,\"total\":35},\"text\":\"# Answering from talks\\n\\nThese rules apply to every answer built on the catalog.\\n\\n## What may come from a talk\"}\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill read --text": {
+    "code": 0,
+    "stdout": "# Answering from talks\n\nThese rules apply to every answer built on the catalog.\n\n## What may come from a talk\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill search --json": {
+    "code": 0,
+    "stdout": "{\"query\":\"public page\",\"partial\":false,\"topics\":[{\"name\":\"share\",\"summary\":\"How to publish an answer as a page on the site - what to leave out for privacy, how to write the page, draft, preview, publishing, access, editing and deleting.\",\"lines\":[{\"line\":12,\"text\":\"- The page is a public article for anyone with the same question, not a message to the user. Do not address the reader or the user (\\\"you\\\", \\\"your Mac\\\", \\\"I checked\\\", \\\"my conclusion\\\"); write in a neutral voice about the question. Rename the \\\"…\"},{\"line\":26,\"text\":\"- `--visibility public --confirm` lets search engines index it: use it only when the user asked for a public page and confirmed after you said that anyone can find it. Without `--confirm` the CLI sends nothing and exits with code 3 (code `…\"},{\"line\":28,\"text\":\"5. Give the user the `url`. Pages are listed in `share list` and on https://giftsofprometheus.com/account/publications, where the user can change access or delete them.\"},{\"line\":34,\"text\":\"Only when the user asks: `share get <id>` shows the stored question and Markdown, `share update <id> --file <path>` replaces the content (`--title` and `--question` replace only those; the address stays, no history is kept), `share visibil…\"}]},{\"name\":\"commands\",\"summary\":\"Every command of this CLI version in one line each - usage, what it does and whether it needs sign-in.\",\"lines\":[{\"line\":41,\"text\":\"- `share visibility <id> <mode> [--password <password>] [--confirm]`: Change who can open a page: unlisted, password or public. Requires sign-in.\"}]},{\"name\":\"errors\",\"summary\":\"The error document of the CLI, what each exit code means, and what to do after a failure, a lost answer or a refused call.\",\"lines\":[{\"line\":10,\"text\":\"- `3`: a person is needed: a sign-in, a confirmation in the browser or in Telegram, consent to a public page. Give the user the link, the code or the question in one message and end your turn.\"}]}]}\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill search --text": {
+    "code": 0,
+    "stdout": "share: How to publish an answer as a page on the site - what to leave out for privacy, how to write the page, draft, preview, publishing, access, editing and deleting.\n  12: - The page is a public article for anyone with the same question, not a message to the user. Do not address the reader or the user (\"you\", \"your Mac\", \"I checked\", \"my conclusion\"); write in a neutral voice about the question. Rename the \"…\n  26: - `--visibility public --confirm` lets search engines index it: use it only when the user asked for a public page and confirmed after you said that anyone can find it. Without `--confirm` the CLI sends nothing and exits with code 3 (code `…\n  28: 5. Give the user the `url`. Pages are listed in `share list` and on https://giftsofprometheus.com/account/publications, where the user can change access or delete them.\n  34: Only when the user asks: `share get <id>` shows the stored question and Markdown, `share update <id> --file <path>` replaces the content (`--title` and `--question` replace only those; the address stays, no history is kept), `share visibil…\n\ncommands: Every command of this CLI version in one line each - usage, what it does and whether it needs sign-in.\n  41: - `share visibility <id> <mode> [--password <password>] [--confirm]`: Change who can open a page: unlisted, password or public. Requires sign-in.\n\nerrors: The error document of the CLI, what each exit code means, and what to do after a failure, a lost answer or a refused call.\n  10: - `3`: a person is needed: a sign-in, a confirmation in the browser or in Telegram, consent to a public page. Give the user the link, the code or the question in one message and end your turn.\n\nRead one: giftsofprometheus skill read <topic> [--lines <from>:<to>]\n",
+    "stderr": "",
+    "requests": []
+  },
+  "skill personalize --json": {
+    "code": 0,
+    "stdout": "{\"personalized\":true,\"changed\":true,\"path\":\"<work>/SKILL.md\",\"topics\":[\"Agents\"],\"source\":\"explicit\",\"reading\":\"agreed\"}\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/skill/personalize",
+        "body": {
+          "result": "written",
+          "topics": 1,
+          "tail_source": "explicit",
+          "reading": "agreed",
+          "answer": "agree",
+          "suggested": 0,
+          "added": 1,
+          "removed": 0
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "1"
+      }
+    ]
+  },
+  "skill personalize --text": {
+    "code": 0,
+    "stdout": "Added your topics to <work>/SKILL.md: Agents\n",
+    "stderr": "",
+    "requests": [
+      {
+        "route": "GET /api/knowledge/profile",
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "none"
+      },
+      {
+        "route": "POST /api/knowledge/skill/personalize",
+        "body": {
+          "result": "written",
+          "topics": 1,
+          "tail_source": "explicit",
+          "reading": "agreed",
+          "answer": "agree",
+          "suggested": 0,
+          "added": 1,
+          "removed": 0
+        },
+        "authorization": "Bearer secret",
+        "client": "giftsofprometheus/<version>",
+        "x-knowledge-client": "agent",
+        "x-client-id": "<uuid>",
+        "x-skill-tail": "1"
+      }
+    ]
+  },
+  "unknown command --json": {
+    "code": 2,
+    "stdout": "",
+    "stderr": "{\"error\":{\"message\":\"unknown command 'nonsense'\",\"status\":2,\"code\":\"invalid_usage\"}}\n",
+    "requests": []
+  },
+  "unknown command --text": {
+    "code": 2,
+    "stdout": "",
+    "stderr": "error: unknown command 'nonsense'\n",
+    "requests": []
+  }
+}
