@@ -92,11 +92,7 @@ const searchesSchema = z.object({
   entries: z.array(z.object({ kind: z.enum(['talks', 'ask']), key: z.string().max(1000), at: z.number(), useful: z.boolean() })).max(SEARCHES_MAX),
 })
 
-type Searches = z.infer<typeof searchesSchema>
-
 const guestListsSchema = z.object({ base: z.string(), ids: z.array(z.string()).max(GUEST_LISTS_MAX) })
-
-type GuestLists = z.infer<typeof guestListsSchema>
 
 let clientId: Promise<string | null> | undefined
 
@@ -169,7 +165,6 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
   return parsed.data
 }
 
-// A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
 /** The config folder, created when missing; one of another user or not a folder is refused */
 async function secureDirectory() {
   await mkdir(directory, { recursive: true, mode: 0o700 })
@@ -179,7 +174,8 @@ async function secureDirectory() {
   await chmod(directory, 0o700)
 }
 
-async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | SkillState | Consent | GuestLists | Searches) {
+// A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
+async function saveJson<T extends { base: string }>(file: string, value: T) {
   await secureDirectory()
   const temporary = join(directory, `.state-${randomUUID()}.json`)
 
@@ -251,15 +247,28 @@ const checked = <T>(schema: z.ZodType<T>, answer: unknown): T => keepRaw(answer,
 // Set when a command returns a response it could not check; the text form then shows it as JSON instead of reading it
 let unchecked = false
 
-async function request(
+/**
+ * An optional report (`skill personalize`) waits briefly and never repeats. `deadline` is the end of a wait for a person:
+ * the request and its repeats stop there, so `--timeout` bounds the whole wait
+ */
+type Limits = { timeoutMs?: number; retry?: boolean; deadline?: number }
+
+/** `unread` is the number of unread messages of the agent inbox, which the service tells in every answer until they are read */
+type Answer = { data: unknown; unread?: number }
+
+/** One call of the service. `clientHeaders` names this client; it is asked only once the path is allowed */
+async function send(
   path: string,
-  method = 'GET',
-  body?: unknown,
-  authenticated = true,
-  // An optional report (`skill personalize`) waits briefly and never repeats. `deadline` is the end of a wait for a person:
-  // the request and its repeats stop there, so `--timeout` bounds the whole wait
-  { timeoutMs = 30_000, retry = true, deadline = Infinity }: { timeoutMs?: number; retry?: boolean; deadline?: number } = {}
-): Promise<unknown> {
+  {
+    method,
+    body,
+    token,
+    clientHeaders,
+    timeoutMs = 30_000,
+    retry = true,
+    deadline = Infinity,
+  }: { method: string; body?: unknown; token?: string; clientHeaders: () => Promise<Record<string, string>> } & Limits
+): Promise<Answer> {
   if (!path.startsWith('/') || path.includes('\\'))
     throw new UsageError(`Invalid API path: pass a full path starting with ${publicApi.join(', ')}, e.g. /api/knowledge/profile`)
   const target = new URL(base + path)
@@ -269,16 +278,9 @@ async function request(
     throw new UsageError(`Path must start with ${publicApi.join(', ')}`)
 
   if (target.protocol !== 'https:' && !LOCAL_HOSTS.includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
-  const credential = authenticated ? await stored() : null
-  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` })
+  const headers = new Headers({ 'Content-Type': 'application/json', ...(await clientHeaders()) })
 
-  if (credential) headers.set('Authorization', `Bearer ${credential.token}`)
-  const installation = await installationId()
-
-  if (installation) headers.set('X-Client-Id', installation)
-  const tail = await skillTailHeader()
-
-  if (tail) headers.set('X-Skill-Tail', tail)
+  if (token !== undefined) headers.set('Authorization', `Bearer ${token}`)
 
   // A repeat that would start after the deadline is not made
   const pause = async (ms: number) => {
@@ -340,15 +342,11 @@ async function request(
           `The answer of the service is not complete JSON (HTTP ${response.status}): it broke off or came from a proxy. Whether the request took effect is unknown.`,
           response.status
         )
-      inboxHint(response.headers.get('X-Inbox-Unread'))
 
       if (data instanceof Object) rawBodies.set(data, answer)
-      const list = credential === null ? z.object({ recId: z.uuid() }).safeParse(data) : null
+      const unread = Number(response.headers.get('X-Inbox-Unread'))
 
-      // Only kept to tell such a recId later: a config folder that cannot be written never fails the command
-      if (list?.success) await rememberGuestList(list.data.recId).catch(() => {})
-
-      return data
+      return { data, ...(Number.isSafeInteger(unread) && unread >= 1 && unread <= 10_000 ? { unread } : {}) }
     }
 
     const failure = z
@@ -398,6 +396,33 @@ async function request(
   }
 }
 
+/** How this client names itself. Its parts are read from disk by the first request of a run, never by a run without one */
+async function clientHeaders() {
+  const installation = await installationId()
+  const tail = await skillTailHeader()
+
+  return {
+    'X-Knowledge-Client': 'agent',
+    'User-Agent': `giftsofprometheus/${version}`,
+    ...(installation ? { 'X-Client-Id': installation } : {}),
+    ...(tail ? { 'X-Skill-Tail': tail } : {}),
+  }
+}
+
+/** A call of the service in this run: with the session when there is one, and with what its answer means for the run */
+async function request(path: string, method = 'GET', body?: unknown, authenticated = true, limits: Limits = {}): Promise<unknown> {
+  const credential = authenticated ? await stored() : null
+  const { data, unread } = await send(path, { method, body, ...(credential ? { token: credential.token } : {}), clientHeaders, ...limits })
+
+  if (unread) hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
+  const list = credential === null ? z.object({ recId: z.uuid() }).safeParse(data) : null
+
+  // Only kept to tell such a recId later: a config folder that cannot be written never fails the command
+  if (list?.success) await rememberGuestList(list.data.recId).catch(() => {})
+
+  return data
+}
+
 /** Codes of a connection that never opened, so the request never reached the service */
 const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])
 
@@ -408,7 +433,6 @@ function neverSent(e: unknown): boolean {
   return cause.success && NEVER_SENT.has(cause.data.cause.code)
 }
 
-// Two repeats after a gateway error or a connection failure: a deploy switch or a dropped keep-alive connection passes in seconds
 /** The service could not be reached or its proxy failed: a matter of the network, not of the CLI */
 class TransportError extends ApiError {}
 
@@ -544,7 +568,7 @@ const PENDING_LOCK_MS = 2_000
  * request, under a short lock: a newer `--start` or `connect` may have replaced it, and its code or link must survive. The
  * lock is never held while a person is awaited.
  */
-async function changePending<T extends DeviceLogin | TelegramLink>(file: string, schema: z.ZodType<T>, same: (saved: T) => boolean, next: T | null) {
+async function changePending<T extends { base: string }>(file: string, schema: z.ZodType<T>, same: (saved: T) => boolean, next: T | null) {
   await withLock(
     `${file}.lock`,
     async () => {
@@ -563,6 +587,7 @@ async function changePending<T extends DeviceLogin | TelegramLink>(file: string,
 
 const LOCK_WAIT_MS = 90_000
 
+// Two repeats after a gateway error or a connection failure: a deploy switch or a dropped keep-alive connection passes in seconds
 const RETRY_DELAYS_MS = [500, 1500]
 
 const GATEWAY_STATUSES = new Set([502, 503, 504])
@@ -617,14 +642,6 @@ const hints: Array<{ json: string; human: string | null }> = []
 
 /** `human` replaces the line for a person; null shows nothing, when the text output already says it */
 const hint = (json: string, human: string | null = json) => hints.push({ json: printable(json), human: human === null ? null : printable(human) })
-
-/** `X-Inbox-Unread` of an answer: the service tells of unread messages of the agent inbox in every answer until they are read */
-function inboxHint(header: string | null) {
-  const unread = Number(header)
-
-  if (!header || !Number.isSafeInteger(unread) || unread < 1 || unread > 10_000) return
-  hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
-}
 
 // JSON.stringify escapes C0 control characters but not DEL and C1; a person's terminal would interpret those
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
@@ -874,8 +891,6 @@ const installed = /[\\/]node_modules[\\/]/.test(packageRoot) && !/[\\/](_npx|dlx
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-type UpdateState = { base: string; checkedAt: number; latest: string | null }
-
 const updateStateSchema = z.object({ base: z.string(), checkedAt: z.number(), latest: z.string().nullable() })
 
 const historySchema = z.array(z.object({ version: z.string(), hash: z.string(), description: z.string().nullable() }))
@@ -943,15 +958,11 @@ const skillState = join(directory, 'skill.json')
 
 const skillStateSchema = z.object({ base: z.string(), file: z.string().optional() })
 
-type SkillState = z.infer<typeof skillStateSchema>
-
 // Whether the user agreed to topics inferred from their activity in the tail; no file until they answer. A file of its
 // own: an older CLI rewrites skill.json with only the fields it knows and would drop the answer
 const consentFile = join(directory, 'consent.json')
 
 const consentSchema = z.object({ base: z.string(), reading: z.enum(['agreed', 'declined']) })
-
-type Consent = z.infer<typeof consentSchema>
 
 // Only the frontmatter is needed, so a large or odd file never costs more than this
 const SKILL_HEAD_BYTES = 8192
