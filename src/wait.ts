@@ -96,3 +96,5 @@ export async function waitFor<T>(options: {
     if (final === undefined) return { expired: true }
   }
 }
+
+export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))

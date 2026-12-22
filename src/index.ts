@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { z } from 'zod'
 import { Argument, Command, InvalidArgumentError, Option } from 'commander'
-import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
+import { open, readdir, readFile, realpath, rename, stat, writeFile, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { installationId as createdInstallationId } from './installation.js'
 import { fileURLToPath } from 'node:url'
@@ -15,12 +14,10 @@ import * as text from './render.js'
 import { printable } from './render.js'
 import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
 import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
-import { living, pendingDocument, reusable, waitFor, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, type Poll } from './wait.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
 import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
 import {
   invocation,
-  LOCAL_HOSTS,
   NO_TELEMETRY_FLAG,
   sendDetached,
   TELEMETRY_TIMEOUT_MS,
@@ -29,6 +26,30 @@ import {
   telemetryTarget,
   type TelemetryReport,
 } from './telemetry.js'
+import { ApiError, base, checked, DeadlineReached, keepRaw, type Limits, rawBody, send, TransportError, UsageError } from './transport.js'
+import {
+  changePending,
+  clientFile,
+  consentFile,
+  credentials,
+  guestListsFile,
+  onboardingDraft,
+  PENDING_LOCK_MS,
+  pendingLogin,
+  pendingTelegram,
+  readState,
+  releaseLocks,
+  saveJson,
+  searchesFile,
+  secureDirectory,
+  skillLock,
+  skillState,
+  stored,
+  storedAny,
+  updateState,
+  withLock,
+} from './state.js'
+import { living, pendingDocument, type Poll, reusable, sleep, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, waitFor } from './wait.js'
 
 const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
 
@@ -36,42 +57,7 @@ const program = new Command()
 
 const TELEGRAM_CHANNEL = 'https://t.me/giftsofprometheus'
 
-const base = (process.env.GIFTSOFPROMETHEUS_URL || 'https://giftsofprometheus.com').replace(/\/$/, '')
-
-// The CLI talks only to the public Knowledge and account APIs
-const publicApi = ['/api/knowledge/', '/api/account/', '/api/auth/device/']
-
-// The XDG spec says to ignore a relative XDG_CONFIG_HOME; honouring it would put the token under the working directory, often a Git checkout
-const configHome = process.env.XDG_CONFIG_HOME && isAbsolute(process.env.XDG_CONFIG_HOME) ? process.env.XDG_CONFIG_HOME : join(homedir(), '.config')
-
-const directory = join(configHome, 'giftsofprometheus')
-
-const credentials = join(directory, 'credentials.json')
-
-// A device code started by `login --start` and not yet confirmed; it can be exchanged for a session, so it is kept like one
-const pendingLogin = join(directory, 'login.json')
-
-// A Telegram link made by `telegram connect` and not used yet, reused while it lives so a repeat never replaces the link the user has
-const pendingTelegram = join(directory, 'telegram.json')
-
-// The onboarding draft lives outside the project next to the session, so it survives `login` between `deck` and `finish`
-const onboardingDraft = join(directory, 'onboarding.json')
-
-// When the daily update check last ran and what npm reported then
-const updateState = join(directory, 'update.json')
-
-// A random id of this installation, sent as X-Client-Id so the service counts a guest CLI as one client in its analytics
-const clientFile = join(directory, 'client.json')
-
-// recIds of the lists this machine got without a session: the service ties such a list to no account, so after sign-in it
-// does not take it for one; a read or a save with one goes on without it
-const guestListsFile = join(directory, 'guest-lists.json')
-
 const GUEST_LISTS_MAX = 50
-
-// Recent searches of this machine (kind and normalised query only, 30 minutes, at most 50), so a repeated search or a run
-// of fruitless ones gets a hint to stop: agents re-ran the same queries dozens of times
-const searchesFile = join(directory, 'searches.json')
 
 const SEARCHES_MAX = 50
 
@@ -92,11 +78,7 @@ const searchesSchema = z.object({
   entries: z.array(z.object({ kind: z.enum(['talks', 'ask']), key: z.string().max(1000), at: z.number(), useful: z.boolean() })).max(SEARCHES_MAX),
 })
 
-type Searches = z.infer<typeof searchesSchema>
-
 const guestListsSchema = z.object({ base: z.string(), ids: z.array(z.string()).max(GUEST_LISTS_MAX) })
-
-type GuestLists = z.infer<typeof guestListsSchema>
 
 let clientId: Promise<string | null> | undefined
 
@@ -107,59 +89,6 @@ function installationId(): Promise<string | null> {
   return clientId
 }
 
-type Credentials = { base: string; token: string }
-
-const credentialsSchema = z.object({ base: z.string(), token: z.string() })
-
-/** Only a missing file means "no session"; a file that cannot be read or parsed may still hold a valid session */
-async function storedAny(): Promise<Credentials | null | 'unreadable'> {
-  let text: string
-
-  try {
-    text = await readFile(credentials, 'utf8')
-  } catch (e) {
-    return e instanceof Error && 'code' in e && e.code === 'ENOENT' ? null : 'unreadable'
-  }
-
-  try {
-    const parsed = credentialsSchema.safeParse(JSON.parse(text))
-
-    return parsed.success ? parsed.data : 'unreadable'
-  } catch {
-    return 'unreadable'
-  }
-}
-
-async function stored(): Promise<Credentials | null> {
-  const value = await storedAny()
-
-  return value !== 'unreadable' && value?.base === base ? value : null
-}
-
-/** `code` and `nextStep` come from the service: the code is stable, the next step says what to do about it */
-class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status = 1,
-    readonly code?: string,
-    readonly nextStep?: string,
-    // What `share create` found that keeps an answer from being stored: the kind, the line and a cut excerpt
-    readonly findings?: Array<{ kind: string; excerpt: string; line: number }>,
-    // The `error` of an OAuth answer (RFC 8628: authorization_pending, slow_down, access_denied, expired_token)
-    readonly oauth?: string
-  ) {
-    super(message)
-  }
-}
-
-/** A call the CLI refuses before any request: an agent fixes the call itself (exit 2) */
-class UsageError extends ApiError {
-  constructor(message: string, nextStep?: string) {
-    // `status` of a CLI error is its exit code: 2, as the exit of a bad call
-    super(message, EXIT.usage, USAGE_CODE, nextStep)
-  }
-}
-
 /** A value of an argument or an option, checked by its schema; a wrong one is a bad call */
 function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
   const parsed = schema.safeParse(value)
@@ -167,40 +96,6 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
   if (!parsed.success) throw new UsageError(message)
 
   return parsed.data
-}
-
-// A fresh 0600 file renamed into place: a secret never lands in an existing file with loose permissions or behind a symlink
-/** The config folder, created when missing; one of another user or not a folder is refused */
-async function secureDirectory() {
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  const info = await lstat(directory)
-
-  if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) throw new ApiError(`Unsafe config directory: ${directory}`)
-  await chmod(directory, 0o700)
-}
-
-async function saveJson(file: string, value: Credentials | DeviceLogin | TelegramLink | Draft | UpdateState | SkillState | Consent | GuestLists | Searches) {
-  await secureDirectory()
-  const temporary = join(directory, `.state-${randomUUID()}.json`)
-
-  try {
-    await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: 'wx' })
-    await rename(temporary, file)
-  } catch (e) {
-    await unlink(temporary).catch(() => {})
-    throw e
-  }
-}
-
-/** A missing, damaged or foreign-service state file reads as absent: these files are only conveniences, never a session */
-async function readState<T>(file: string, schema: z.ZodType<T & { base: string }>): Promise<T | null> {
-  try {
-    const parsed = schema.safeParse(JSON.parse(await readFile(file, 'utf8')))
-
-    return parsed.success && parsed.data.base === base ? parsed.data : null
-  } catch {
-    return null
-  }
 }
 
 /** The output mode the flags ask for; two different ones are refused */
@@ -233,339 +128,35 @@ function output(): Output {
 
 const jsonMode = () => output().mode === 'json'
 
-// The body of every service answer, by the value it was parsed into: `--raw` prints it instead of the command's result
-const rawBodies = new WeakMap<object, string>()
-
-/** A result built from one answer of the service keeps that answer for `--raw` */
-function keepRaw<T>(from: unknown, to: T): T {
-  const body = from instanceof Object ? rawBodies.get(from) : undefined
-
-  if (body !== undefined && to instanceof Object) rawBodies.set(to, body)
-
-  return to
-}
-
-/** An answer of the service checked by `schema`, keeping its body for --raw */
-const checked = <T>(schema: z.ZodType<T>, answer: unknown): T => keepRaw(answer, schema.parse(answer))
-
 // Set when a command returns a response it could not check; the text form then shows it as JSON instead of reading it
 let unchecked = false
 
-async function request(
-  path: string,
-  method = 'GET',
-  body?: unknown,
-  authenticated = true,
-  // An optional report (`skill personalize`) waits briefly and never repeats. `deadline` is the end of a wait for a person:
-  // the request and its repeats stop there, so `--timeout` bounds the whole wait
-  { timeoutMs = 30_000, retry = true, deadline = Infinity }: { timeoutMs?: number; retry?: boolean; deadline?: number } = {}
-): Promise<unknown> {
-  if (!path.startsWith('/') || path.includes('\\'))
-    throw new UsageError(`Invalid API path: pass a full path starting with ${publicApi.join(', ')}, e.g. /api/knowledge/profile`)
-  const target = new URL(base + path)
-
-  // Checked after URL normalization, so `..` cannot leave the public API
-  if (target.origin !== new URL(base).origin || !publicApi.some(prefix => target.pathname.startsWith(prefix)))
-    throw new UsageError(`Path must start with ${publicApi.join(', ')}`)
-
-  if (target.protocol !== 'https:' && !LOCAL_HOSTS.includes(target.hostname)) throw new ApiError('HTTPS is required outside localhost')
-  const credential = authenticated ? await stored() : null
-  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` })
-
-  if (credential) headers.set('Authorization', `Bearer ${credential.token}`)
+/** How this client names itself. Its parts are read from disk by the first request of a run, never by a run without one */
+async function clientHeaders() {
   const installation = await installationId()
-
-  if (installation) headers.set('X-Client-Id', installation)
   const tail = await skillTailHeader()
 
-  if (tail) headers.set('X-Skill-Tail', tail)
-
-  // A repeat that would start after the deadline is not made
-  const pause = async (ms: number) => {
-    if (Date.now() + ms >= deadline) throw new DeadlineReached()
-    await sleep(ms)
-  }
-
-  for (let attempt = 1; ; attempt++) {
-    let response: Response | undefined
-    let answer: string
-    const left = deadline - Date.now()
-
-    if (left <= 0) throw new DeadlineReached()
-
-    // The headers and the body in one scope: the time limit covers both, and a body that breaks off is a transport failure
-    const limit = new AbortController()
-    const timer = setTimeout(() => limit.abort(new DOMException('The request timed out', 'TimeoutError')), Math.min(timeoutMs, left))
-
-    try {
-      response = await fetch(target, {
-        method,
-        headers,
-        redirect: 'error',
-        signal: limit.signal,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      })
-      answer = await bodyWithin(response, limit.signal)
-    } catch (e) {
-      const timedOut = e instanceof Error && e.name === 'TimeoutError'
-
-      if (timedOut && left < timeoutMs) throw new DeadlineReached()
-
-      // A GET is safe to repeat. Any other method repeats only when its request surely never left: the connection was
-      // refused or the host was not found. A reset, a timeout or an answer that broke off may come after the service
-      // acted, so such a change is not sent twice
-      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && !timedOut && (method === 'GET' || (response === undefined && neverSent(e)))) {
-        await pause(RETRY_DELAYS_MS[attempt - 1])
-        continue
-      }
-
-      const reason = e instanceof Error ? e.message : 'network error'
-
-      throw new TransportError(
-        response === undefined
-          ? `The service is unreachable: ${reason}. Try again in a minute.`
-          : `The answer of the service broke off (HTTP ${response.status}): ${reason}. Whether the request took effect is unknown.`,
-        response?.status
-      )
-    } finally {
-      clearTimeout(timer)
-    }
-
-    // Parsed from the text, which --raw prints as it came. An empty body is an answer without data; a broken one is not
-    const data = answer.trim() === '' ? {} : parsedJson(answer)
-
-    if (response.ok) {
-      if (data === undefined)
-        throw new TransportError(
-          `The answer of the service is not complete JSON (HTTP ${response.status}): it broke off or came from a proxy. Whether the request took effect is unknown.`,
-          response.status
-        )
-      inboxHint(response.headers.get('X-Inbox-Unread'))
-
-      if (data instanceof Object) rawBodies.set(data, answer)
-      const list = credential === null ? z.object({ recId: z.uuid() }).safeParse(data) : null
-
-      // Only kept to tell such a recId later: a config folder that cannot be written never fails the command
-      if (list?.success) await rememberGuestList(list.data.recId).catch(() => {})
-
-      return data
-    }
-
-    const failure = z
-      .object({
-        error_description: z.string().optional(),
-        error: z.string().optional(),
-        code: z.string().optional(),
-        nextStep: z.string().optional(),
-      })
-      .safeParse(data)
-
-    // Read on their own: findings the CLI cannot read must not hide the error message and its code
-    const listed = z
-      .object({ findings: z.array(z.object({ kind: z.string().max(40), excerpt: z.string().max(40), line: z.number() })).max(20) })
-      .safeParse(data)
-
-    const code = failure.success ? failure.data.code : undefined
-
-    // 502-504 without a service error code come from the proxy in front of the service: a restart or a dropped connection.
-    // A change repeats only after 503, which the proxy gives when no service runs; a 502 or a 504 may come after it acted
-    if (GATEWAY_STATUSES.has(response.status) && code === undefined) {
-      if (retry && attempt < RETRY_DELAYS_MS.length + 1 && (method === 'GET' || response.status === 503)) {
-        await pause(RETRY_DELAYS_MS[attempt - 1])
-        continue
-      }
-
-      throw new TransportError(`The service is temporarily unavailable (HTTP ${response.status}). Try again in a minute.`, response.status)
-    }
-
-    const message = failure.success ? failure.data.error_description || failure.data.error || `HTTP ${response.status}` : `HTTP ${response.status}`
-    const nextStep = failure.success && failure.data.nextStep ? printable(failure.data.nextStep).slice(0, 500) : undefined
-
-    const findings = listed.success
-      ? listed.data.findings.map(found => ({ kind: printable(found.kind), excerpt: printable(found.excerpt), line: found.line }))
-      : undefined
-
-    const oauth = failure.success ? failure.data.error?.slice(0, 100) : undefined
-
-    throw new ApiError(
-      printable(message).slice(0, 500),
-      response.status,
-      code === undefined ? undefined : printable(code).slice(0, 100),
-      nextStep,
-      findings,
-      oauth
-    )
+  return {
+    'X-Knowledge-Client': 'agent',
+    'User-Agent': `giftsofprometheus/${version}`,
+    ...(installation ? { 'X-Client-Id': installation } : {}),
+    ...(tail ? { 'X-Skill-Tail': tail } : {}),
   }
 }
 
-/** Codes of a connection that never opened, so the request never reached the service */
-const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])
+/** A call of the service in this run: with the session when there is one, and with what its answer means for the run */
+async function request(path: string, method = 'GET', body?: unknown, authenticated = true, limits: Limits = {}): Promise<unknown> {
+  const credential = authenticated ? await stored() : null
+  const { data, unread } = await send(path, { method, body, ...(credential ? { token: credential.token } : {}), clientHeaders, ...limits })
 
-/** Whether a failed fetch never sent its request: the code of its cause, as Node gives it */
-function neverSent(e: unknown): boolean {
-  const cause = z.object({ cause: z.object({ code: z.string() }) }).safeParse(e)
+  if (unread) hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
+  const list = credential === null ? z.object({ recId: z.uuid() }).safeParse(data) : null
 
-  return cause.success && NEVER_SENT.has(cause.data.cause.code)
+  // Only kept to tell such a recId later: a config folder that cannot be written never fails the command
+  if (list?.success) await rememberGuestList(list.data.recId).catch(() => {})
+
+  return data
 }
-
-// Two repeats after a gateway error or a connection failure: a deploy switch or a dropped keep-alive connection passes in seconds
-/** The service could not be reached or its proxy failed: a matter of the network, not of the CLI */
-class TransportError extends ApiError {}
-
-/**
- * The text of a body, ended by `signal` too: Node 22 aborts the request on the signal but may never settle a read of a body
- * that stalled after its headers. The body is read with a reader of its own, so the signal can cancel it and its
- * connection does not keep the process alive.
- */
-async function bodyWithin(response: Response, signal: AbortSignal): Promise<string> {
-  if (!response.body) return ''
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  const stop = () => reader.cancel(signal.reason).catch(() => {})
-  let text = ''
-
-  // A signal that fired before the read gets no abort event: the reader is cancelled here
-  if (signal.aborted) {
-    await stop()
-    throw signal.reason
-  }
-
-  signal.addEventListener('abort', stop, { once: true })
-
-  try {
-    for (;;) {
-      if (signal.aborted) throw signal.reason
-      const chunk = await reader.read()
-
-      if (signal.aborted) throw signal.reason
-
-      if (chunk.done) return text + decoder.decode()
-      text += decoder.decode(chunk.value, { stream: true })
-    }
-  } finally {
-    signal.removeEventListener('abort', stop)
-  }
-}
-
-/** JSON of a body, or undefined when it does not parse */
-function parsedJson(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
-}
-
-/** A wait for a person reached its `--timeout` while a request was out or before a repeat; a wait ends there with exit 4 */
-class DeadlineReached extends ApiError {
-  constructor() {
-    super('The wait reached its --timeout before the service answered', 1, 'wait_timeout')
-  }
-}
-
-/** Locks this run holds, released on Ctrl-C too, so the next run does not wait for a lock of a run that is gone */
-const heldLocks = new Set<string>()
-
-/** Whether the run that wrote a lock is gone: the lock holds its process id. Unknown (an empty lock being written, another machine) is alive */
-async function ownerGone(lock: string): Promise<boolean> {
-  const pid = Number(await readFile(lock, 'utf8').catch(() => ''))
-
-  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false
-
-  try {
-    process.kill(pid, 0)
-
-    return false
-  } catch (e) {
-    return e instanceof Error && 'code' in e && e.code === 'ESRCH'
-  }
-}
-
-/**
- * Runs `fn` while holding `lock`, so two runs at once cannot both issue a sign-in code or a Telegram link and leave the
- * person with the one that was replaced. A lock whose run is gone, or older than `staleMs`, is taken over; a lock that
- * disappears meanwhile is simply tried again.
- */
-async function withLock<T>(
-  lock: string,
-  fn: () => Promise<T>,
-  deadline = Infinity,
-  { staleMs = LOCK_STALE_MS, waitMs = LOCK_WAIT_MS, busy = `Another run of the CLI holds ${lock}. Try again in a minute` } = {}
-): Promise<T> {
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  const until = Date.now() + waitMs
-
-  for (;;) {
-    try {
-      const handle = await open(lock, 'wx', 0o600)
-
-      heldLocks.add(lock)
-      await handle.writeFile(String(process.pid)).finally(() => handle.close())
-      break
-    } catch (e) {
-      if (!(e instanceof Error && 'code' in e && e.code === 'EEXIST')) throw e
-
-      const age = await stat(lock).then(
-        info => Date.now() - info.mtimeMs,
-        () => null
-      )
-
-      // Released between the two calls: try again at once
-      if (age === null) continue
-
-      if (age > staleMs || (await ownerGone(lock))) {
-        await unlink(lock).catch(() => {})
-        continue
-      }
-
-      // A wait with a --timeout does not outlast it waiting for the lock either
-      if (Date.now() >= deadline) throw new DeadlineReached()
-
-      if (Date.now() > until) throw new ApiError(busy)
-      await sleep(100)
-    }
-  }
-
-  try {
-    return await fn()
-  } finally {
-    heldLocks.delete(lock)
-    await unlink(lock).catch(() => {})
-  }
-}
-
-const LOCK_STALE_MS = 90_000
-
-/** How long a wait tries to take the lock of its pending request to change it; a busy lock leaves the file as it is */
-const PENDING_LOCK_MS = 2_000
-
-/**
- * Changes a pending request a wait polls (a longer interval, or removal once it ended) only while the file still holds that
- * request, under a short lock: a newer `--start` or `connect` may have replaced it, and its code or link must survive. The
- * lock is never held while a person is awaited.
- */
-async function changePending<T extends DeviceLogin | TelegramLink>(file: string, schema: z.ZodType<T>, same: (saved: T) => boolean, next: T | null) {
-  await withLock(
-    `${file}.lock`,
-    async () => {
-      const saved = await readState(file, schema)
-
-      if (!saved || !same(saved)) return
-
-      if (next === null) await unlink(file).catch(() => {})
-      else await saveJson(file, next)
-    },
-    Date.now() + PENDING_LOCK_MS
-  ).catch(e => {
-    if (!(e instanceof DeadlineReached)) throw e
-  })
-}
-
-const LOCK_WAIT_MS = 90_000
-
-const RETRY_DELAYS_MS = [500, 1500]
-
-const GATEWAY_STATUSES = new Set([502, 503, 504])
 
 /** Turns a command's result into text for a person; null when the result has an unexpected shape */
 type Render<Args extends unknown[]> = (value: unknown, ...args: Args) => string | null
@@ -618,14 +209,6 @@ const hints: Array<{ json: string; human: string | null }> = []
 /** `human` replaces the line for a person; null shows nothing, when the text output already says it */
 const hint = (json: string, human: string | null = json) => hints.push({ json: printable(json), human: human === null ? null : printable(human) })
 
-/** `X-Inbox-Unread` of an answer: the service tells of unread messages of the agent inbox in every answer until they are read */
-function inboxHint(header: string | null) {
-  const unread = Number(header)
-
-  if (!header || !Number.isSafeInteger(unread) || unread < 1 || unread > 10_000) return
-  hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
-}
-
 // JSON.stringify escapes C0 control characters but not DEL and C1; a person's terminal would interpret those
 // oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
 const escapeC1 = (json: string) => json.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
@@ -639,7 +222,7 @@ const forTerminal = (json: string, stream: NodeJS.WriteStream) => (stream.isTTY 
 // JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
 function out<Args extends unknown[]>(value: unknown, render: Render<Args> | undefined, args: Args) {
   const json = jsonMode()
-  const raw = program.opts<{ raw?: boolean }>().raw ? (value instanceof Object ? rawBodies.get(value) : undefined) : undefined
+  const raw = program.opts<{ raw?: boolean }>().raw ? rawBody(value) : undefined
 
   if (program.opts<{ raw?: boolean }>().raw)
     // The answer as the service sent it; a terminal still gets DEL and C1 escaped. A result the CLI builds itself stays its JSON
@@ -874,8 +457,6 @@ const installed = /[\\/]node_modules[\\/]/.test(packageRoot) && !/[\\/](_npx|dlx
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-type UpdateState = { base: string; checkedAt: number; latest: string | null }
-
 const updateStateSchema = z.object({ base: z.string(), checkedAt: z.number(), latest: z.string().nullable() })
 
 const historySchema = z.array(z.object({ version: z.string(), hash: z.string(), description: z.string().nullable() }))
@@ -937,21 +518,9 @@ async function latestVersion(force = false): Promise<{ latest: string | null; fr
 
 type SkillStatus = 'current' | 'outdated' | 'modified' | 'linked'
 
-// The copy `skill personalize` last wrote, for the X-Skill-Tail header: it may sit outside the agent folders (a plugin
-// copy). The service counts in its analytics whether a personal tail is installed, never what it says
-const skillState = join(directory, 'skill.json')
-
 const skillStateSchema = z.object({ base: z.string(), file: z.string().optional() })
 
-type SkillState = z.infer<typeof skillStateSchema>
-
-// Whether the user agreed to topics inferred from their activity in the tail; no file until they answer. A file of its
-// own: an older CLI rewrites skill.json with only the fields it knows and would drop the answer
-const consentFile = join(directory, 'consent.json')
-
 const consentSchema = z.object({ base: z.string(), reading: z.enum(['agreed', 'declined']) })
-
-type Consent = z.infer<typeof consentSchema>
 
 // Only the frontmatter is needed, so a large or odd file never costs more than this
 const SKILL_HEAD_BYTES = 8192
@@ -1068,8 +637,6 @@ async function forgetReading() {
   await unlink(consentFile).catch(() => {})
   await unlink(searchesFile).catch(() => {})
 }
-
-const skillLock = join(directory, 'skill.lock')
 
 // A lock older than this belongs to a run that died; personalize itself takes a few seconds at most
 const SKILL_LOCK_STALE_MS = 30_000
@@ -1195,8 +762,6 @@ async function updateNotice() {
     if (lines.length) console.error(lines.join('\n'))
   } catch {}
 }
-
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 /** The parser of a repeatable option: every value it is given, in order. `commands` names such options as repeatable */
 const collect = (value: string, previous: string[]) => [...previous, value]
@@ -3622,7 +3187,7 @@ let unreported = false
 process.on('SIGINT', () => {
   runExit = EXIT.interrupted
 
-  for (const lock of heldLocks) rmSync(lock, { force: true })
+  releaseLocks()
   finishedMs ??= performance.now()
 
   if (!unreported) reportRun()
