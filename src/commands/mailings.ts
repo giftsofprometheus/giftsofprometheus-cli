@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { Argument, type Command, Option } from 'commander'
 import * as text from '../render.js'
+import { inboxSchema, mailingSetSchema, mailingsSchema, subscriptionSchema } from '../contracts.js'
 import { type CommandContext } from '../context.js'
 import { type ServiceRequest } from '../request.js'
 import { view } from '../run.js'
@@ -16,7 +17,7 @@ async function readInbox({ request, cmd }: Pick<CommandContext, 'request' | 'cmd
   try {
     const data = await request(`/api/knowledge/inbox${o.includeRead ? '?include_read=1' : ''}`, 'GET', undefined, true, { retry: false })
 
-    if (!text.inboxSchema.safeParse(data).success) throw new ApiError('The answer of the service was unreadable', 502)
+    if (!inboxSchema.safeParse(data).success) throw new ApiError('The answer of the service was unreadable', 502)
 
     return { data }
   } catch (e) {
@@ -44,7 +45,7 @@ export function register(program: Command, { run, request, cmd }: CommandContext
     .command('inbox')
     .description('Read unread messages of the agent inbox: project news and the weekly letter the user subscribed to; returned messages count as read')
     .option('--include-read', 'also show the last 10 messages read before')
-    .action(run((options: { includeRead?: boolean }) => readInbox({ request, cmd }, options), view(text.inboxSchema, text.inbox)))
+    .action(run((options: { includeRead?: boolean }) => readInbox({ request, cmd }, options), view(inboxSchema, text.inbox)))
 
   inbox
     .command('subscribe')
@@ -52,20 +53,18 @@ export function register(program: Command, { run, request, cmd }: CommandContext
       'Turn the agent inbox on: project news and the weekly letter arrive as messages for the agent (only this channel; email: mailings set, Telegram: telegram connect)'
     )
     .addOption(new Option('--mailing <name>', 'updates (project news), digest (weekly letter) or all').choices(['updates', 'digest', 'all']).default('all'))
-    .action(run(switchInbox(request, true), view(text.subscriptionSchema, text.subscription)))
+    .action(run(switchInbox(request, true), view(subscriptionSchema, text.subscription)))
 
   inbox
     .command('unsubscribe')
     .description('Turn the agent inbox off')
     .addOption(new Option('--mailing <name>', 'updates (project news), digest (weekly letter) or all').choices(['updates', 'digest', 'all']).default('all'))
-    .action(run(switchInbox(request, false), view(text.subscriptionSchema, text.subscription)))
+    .action(run(switchInbox(request, false), view(subscriptionSchema, text.subscription)))
 
   const mailingsCommand = program
     .command('mailings')
     .description('Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram')
-    .action(
-      run(async () => ({ data: checked(text.mailingsSchema, await request('/api/knowledge/mailings', 'GET')) }), view(text.mailingsSchema, text.mailings))
-    )
+    .action(run(async () => ({ data: checked(mailingsSchema, await request('/api/knowledge/mailings', 'GET')) }), view(mailingsSchema, text.mailings)))
 
   mailingsCommand
     .command('set')
@@ -84,7 +83,7 @@ export function register(program: Command, { run, request, cmd }: CommandContext
 
           return { data: await request('/api/knowledge/mailings', 'POST', input.data) }
         },
-        view(text.mailingSetSchema, text.mailingSet)
+        view(mailingSetSchema, text.mailingSet)
       )
     )
 }

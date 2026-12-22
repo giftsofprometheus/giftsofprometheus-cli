@@ -4,14 +4,12 @@ import { z } from 'zod'
 import { type Command } from 'commander'
 import * as text from '../render.js'
 import { agentView } from '../agent-view.js'
+import { passagesCount, passagesSchema } from '../contracts.js'
 import { type CommandContext, context } from '../context.js'
 import { collect, input } from '../options.js'
 import { view } from '../run.js'
 import { burst, burstHint, rememberSearch, repeatHint, stopSearching, withSearchFacts } from '../search-history.js'
 import { UsageError } from '../transport.js'
-
-// An answer of /api/knowledge/passages without a single talk
-const emptyPassages = z.object({ items: z.array(z.unknown()).max(0) })
 
 /**
  * After an empty `ask`: the search already matched the meaning of every formulation, so new wordings of the same question
@@ -62,8 +60,8 @@ export function register(program: Command, { run, request, hint, cmd }: CommandC
           if (options.perTalk !== undefined) params.set('perTalk', input(number, options.perTalk, '--per-talk is a whole number'))
 
           const result = await request(`/api/knowledge/passages?${params}`)
-          const empty = emptyPassages.safeParse(result).success
-          const found = z.object({ items: z.array(z.unknown()) }).safeParse(result)
+          const found = passagesCount.safeParse(result)
+          const empty = found.success && !found.data.items.length
 
           const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
@@ -77,7 +75,7 @@ export function register(program: Command, { run, request, hint, cmd }: CommandC
 
           return { data: withSearchFacts(result, seen), results: found.success ? found.data.items.length : undefined }
         },
-        view(text.passagesSchema, value => text.passages(context, value)),
+        view(passagesSchema, value => text.passages(context, value)),
         { view: agentView }
       )
     )

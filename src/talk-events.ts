@@ -1,17 +1,14 @@
 // A talk by its slug or id, and what the user did with it
 
-import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
+import { talkRef } from './contracts.js'
 import { type CommandContext } from './context.js'
 import { input, recIdOption } from './options.js'
 import { type ServiceRequest, withList } from './request.js'
 import { checked } from './transport.js'
 
 export async function resolveTalk(request: ServiceRequest, value: string) {
-  return checked(
-    z.object({ id: z.number(), slug: z.string() }).loose(),
-    await request(`/api/knowledge/talks/${encodeURIComponent(value)}`, 'GET', undefined, false)
-  )
+  return checked(talkRef, await request(`/api/knowledge/talks/${encodeURIComponent(value)}`, 'GET', undefined, false))
 }
 
 export async function event(

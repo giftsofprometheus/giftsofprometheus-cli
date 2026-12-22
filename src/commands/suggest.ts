@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { type Command } from 'commander'
 import * as text from '../render.js'
+import { suggestedSchema } from '../contracts.js'
 import { type CommandContext } from '../context.js'
 import { collect } from '../options.js'
 import { printable } from '../render.js'
@@ -94,7 +95,7 @@ export function register(program: Command, { run, request }: CommandContext) {
 
           return { data: await sendSuggestion(request, input.data) }
         },
-        view(text.suggestedSchema, text.suggested)
+        view(suggestedSchema, text.suggested)
       )
     )
 }

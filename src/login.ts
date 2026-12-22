@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process'
 import { unlink } from 'node:fs/promises'
 import { z } from 'zod'
+import { deviceCodeSchema, tokenSchema } from './contracts.js'
 import * as text from './render.js'
 import { EXIT } from './exit.js'
 import { detectAgent } from './output.js'
@@ -67,8 +68,6 @@ async function livingLogin(): Promise<DeviceLogin | null> {
 /** The code shown before expired unconfirmed: the new one says so */
 const EXPIRED_BEFORE = { previous: 'expired', message: 'The previous sign-in code expired before it was confirmed; this is a new one.' } as const
 
-const tokenSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().optional() })
-
 /**
  * Saves the session of a confirmed code and removes the pending code only while it is still this one: a newer `--start`
  * may have issued another code meanwhile, and the user may be looking at it. `locked`: the caller holds the lock already.
@@ -103,15 +102,7 @@ class LoginExpired extends Error {}
 /** `request` calls the service; `cmd` and `jsonMode` give the texts the launcher and the reader of this run */
 export function createLogin({ request, cmd, jsonMode }: { request: ServiceRequest; cmd: () => string; jsonMode: () => boolean }) {
   async function startLogin(): Promise<DeviceLogin> {
-    // Bounded: a zero interval would poll without pause and a huge expiry would poll forever
-    const data = z
-      .object({
-        user_code: z.string().regex(/^[A-Z0-9-]{4,32}$/i),
-        device_code: z.string().min(1).max(512),
-        interval: z.number().int().min(1).max(60).optional(),
-        expires_in: z.number().int().min(1).max(1800).optional(),
-      })
-      .parse(await request('/api/auth/device/code', 'POST', { client_id: 'giftsofprometheus' }, false))
+    const data = deviceCodeSchema.parse(await request('/api/auth/device/code', 'POST', { client_id: 'giftsofprometheus' }, false))
 
     openBrowser(verificationUrl(data.user_code))
 

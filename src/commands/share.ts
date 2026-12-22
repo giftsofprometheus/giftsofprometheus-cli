@@ -5,6 +5,7 @@ import { Argument, type Command, Option } from 'commander'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import * as text from '../render.js'
+import { shareListSchema, sharePageSchema, shareSchema } from '../contracts.js'
 import { type CommandContext } from '../context.js'
 import { dryRun, orDryRun } from '../dry-run.js'
 import { EXIT } from '../exit.js'
@@ -113,7 +114,7 @@ function accessBody(options: AccessOptions, retry: string) {
   }
 }
 
-const shareView = view(text.shareSchema, text.share)
+const shareView = view(shareSchema, text.share)
 
 export function register(program: Command, { run, request, hint, cmd }: CommandContext) {
   const share = program.command('share').description('Publish an answer as a page on the site: create a private draft, let the user check it, then publish')
@@ -168,7 +169,7 @@ export function register(program: Command, { run, request, hint, cmd }: CommandC
       run(
         // The service returns every page of the user at once: there is never a next one
         async () => ({ data: withNextPage(await request(SHARES)) }),
-        view(text.shareListSchema, value => text.shareList(value, `No pages yet. Upload an answer with: ${cmd()} share create`))
+        view(shareListSchema, value => text.shareList(value, `No pages yet. Upload an answer with: ${cmd()} share create`))
       )
     )
 
@@ -176,7 +177,7 @@ export function register(program: Command, { run, request, hint, cmd }: CommandC
     .command('get')
     .description('One page with its Markdown, for an update')
     .argument('<id>')
-    .action(run(async (id: string) => ({ data: await request(`${SHARES}/${shareId(id)}`) }), view(text.sharePageSchema, text.sharePage)))
+    .action(run(async (id: string) => ({ data: await request(`${SHARES}/${shareId(id)}`) }), view(sharePageSchema, text.sharePage)))
 
   share
     .command('update')

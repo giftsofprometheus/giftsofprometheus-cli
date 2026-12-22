@@ -3,6 +3,7 @@
 import { type Command } from 'commander'
 import { unlink } from 'node:fs/promises'
 import * as text from '../render.js'
+import { accountSchema } from '../contracts.js'
 import { type CommandContext, context } from '../context.js'
 import { type createLogin, signInOutcomeSchema } from '../login.js'
 import { printable } from '../render.js'
@@ -73,5 +74,5 @@ export function register(program: Command, { run, request, login }: CommandConte
   program
     .command('whoami')
     .description('Show the current account')
-    .action(run(async () => ({ data: await request('/api/account/me') }), view(text.accountSchema, text.account)))
+    .action(run(async () => ({ data: await request('/api/account/me') }), view(accountSchema, text.account)))
 }

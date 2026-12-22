@@ -1,10 +1,8 @@
 // Lists come one page per call; the JSON names the next page
 
-import { z } from 'zod'
+import { pagePosition } from './contracts.js'
 import { listShape } from './agent-view.js'
 import { keepRaw } from './transport.js'
-
-const pageShape = z.object({ page: z.number().int().min(1), totalPages: z.number().int().min(0) })
 
 /**
  * One page per call: the JSON names the next page, null on the last, from the page and the number of pages the
@@ -14,7 +12,7 @@ export function withNextPage(result: unknown) {
   const list = listShape.safeParse(result)
 
   if (!list.success) return result
-  const paged = pageShape.safeParse(result)
+  const paged = pagePosition.safeParse(result)
 
   return keepRaw(result, { ...list.data, nextPage: paged.success && paged.data.page < paged.data.totalPages ? paged.data.page + 1 : null })
 }
