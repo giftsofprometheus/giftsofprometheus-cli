@@ -29,6 +29,7 @@ test('profile update takes flags, not files, and keeps fields that were not pass
     await writeFile(secret, JSON.stringify({ interests: [], queryText: 'SECRET' }))
     assert.equal((await h.cli(['profile', 'update', '--file', secret])).code, 2)
     assert.equal(h.requests.length, 0, 'a file argument is rejected before any request')
+    assert.deepEqual(h.reports, [])
 
     const result = await h.cli(['profile', 'update', '--interest', 'agents=high', '--interest', 'evals=not_interested', '--remove-interest', 'rag'])
     assert.equal(result.code, 0, result.stdout)
@@ -62,6 +63,7 @@ test('logout keeps a session that belongs to another service', async () => {
     assert.equal(result.code, 1)
     assert.match(JSON.parse(result.stderr).error.message, /giftsofprometheus\.com/)
     assert.equal(h.requests.length, 0)
+    assert.deepEqual(h.reports, [])
     assert.equal(JSON.parse(await readFile(file, 'utf8')).token, 'original')
 
     await writeFile(file, JSON.stringify({ base: h.base, token: 'local' }))
@@ -81,6 +83,7 @@ test('logout keeps a session that belongs to another service', async () => {
     }
 
     assert.equal(h.requests.length, before)
+    assert.deepEqual(h.reports, [])
   } finally {
     await h.close()
   }
@@ -113,7 +116,7 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     const person = { json: false, env: { GOP_AGENT: '0' } }
     assert.equal((await h.cli(['login'], person)).code, 1)
     assert.equal(
-      h.requests.some(r => r.route === 'POST /api/auth/device/token'),
+      h.requests.some(r => r.route.endsWith(' /api/auth/device/token')),
       false
     )
 
@@ -205,6 +208,7 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
 
     for (const bad of [['4=like'], ['1=love'], ['x=like'], ['1=like=1']]) assert.equal((await h.cli(['onboarding', 'react', ...bad])).code, 2, bad.join())
     assert.equal(h.requests.length, sent, 'invalid answers are rejected before any request')
+    assert.deepEqual(h.reports, [])
 
     const react = JSON.parse((await h.cli(['onboarding', 'react', '1=like', '3=dislike', '2=like'])).stdout)
     assert.deepEqual(react.unanswered, [])
@@ -226,7 +230,7 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
       'an agent learns from the error how to sign the user in'
     )
     assert.equal(
-      h.requests.some(r => r.route === 'POST /api/knowledge/onboarding'),
+      h.requests.some(r => r.route.endsWith(' /api/knowledge/onboarding')),
       false
     )
     await stat(draftFile)
@@ -263,7 +267,7 @@ test('login --start returns the link at once and --wait finishes it without prin
     assert.equal(prompt.verificationUrl, `${h.base}/device?user_code=ABCD-1234`)
     assert.doesNotMatch(started.stdout + started.stderr, /secret-device/)
     assert.equal(
-      h.requests.some(r => r.route === 'POST /api/auth/device/token'),
+      h.requests.some(r => r.route.endsWith(' /api/auth/device/token')),
       false
     )
     assert.equal((await stat(join(directory, 'login.json'))).mode & 0o777, 0o600)

@@ -110,6 +110,7 @@ test('react records what the user said, and personalize rewrites only the loaded
     const count = requests.length
     assert.equal((await cli(['talks', 'react', 'good', 'love'])).code, 2)
     assert.equal(requests.length, count, 'an unknown reaction sends nothing')
+    assert.deepEqual(pc.reports, [])
 
     const folder = join(pc.work, 'skill')
     await mkdir(folder)
