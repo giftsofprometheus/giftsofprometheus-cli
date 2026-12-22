@@ -5,7 +5,7 @@ import type { Command } from 'commander'
 import { z } from 'zod'
 import * as text from './render.js'
 import { printable } from './render.js'
-import { agentView, listShape } from './agent-view.js'
+import { listShape } from './agent-view.js'
 import { EXIT, type ExitCode, exitFor, softened, USAGE_CODE } from './exit.js'
 import { commandPath } from './manifest.js'
 import { type Output, OUTPUT_MODES, type OutputMode, personAtTerminal, resolveOutput } from './output.js'
@@ -25,8 +25,6 @@ export type Result = {
   error?: string
   /** The answer could not be checked: the text form shows it as JSON instead of reading it */
   unchecked?: boolean
-  /** The answer of the service as it came, without the agent's view of a talk */
-  asServed?: boolean
 }
 
 /** Everything a run learns on its way; the output, the exit code and the usage report are read from here only */
@@ -52,6 +50,12 @@ export type RunState = {
   finishedMs?: number
   /** The usage report went out, or there is nothing to report (`--help`, `--version`). Once: Ctrl-C may come after a finished run */
   reported: boolean
+}
+
+/** How a command prints its result besides the text of `Render` */
+export type Printing = {
+  /** What JSON shows instead of the result as it is: `agentView` for a command that prints talks. `--raw` never takes it */
+  view?: (value: unknown) => unknown
 }
 
 /** Turns a command's result into text for a person; null when the result has an unexpected shape */
@@ -176,7 +180,7 @@ export function createRun(program: Command, { signIn, updateNotice }: { signIn: 
   const hint = (json: string, human: string | null = json) => state.hints.push({ json: printable(json), human: human === null ? null : printable(human) })
 
   // JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
-  function out<Args extends unknown[]>({ data: value, unchecked, asServed }: Result, render: Render<Args> | undefined, args: Args) {
+  function out<Args extends unknown[]>({ data: value, unchecked }: Result, render: Render<Args> | undefined, { view }: Printing, args: Args) {
     const json = jsonMode()
     const raw = program.opts<{ raw?: boolean }>().raw ? rawBody(value) : undefined
 
@@ -186,7 +190,7 @@ export function createRun(program: Command, { signIn, updateNotice }: { signIn: 
     else
       console.log(
         json
-          ? forTerminal(JSON.stringify(withNext(asServed ? value : agentView(value), state.hints)), process.stdout)
+          ? forTerminal(JSON.stringify(withNext(view ? view(value) : value, state.hints)), process.stdout)
           : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2)))
       )
 
@@ -254,7 +258,7 @@ export function createRun(program: Command, { signIn, updateNotice }: { signIn: 
     }
   }
 
-  function run<Args extends unknown[]>(fn: (...args: Args) => Promise<Result>, render?: Render<Args>) {
+  function run<Args extends unknown[]>(fn: (...args: Args) => Promise<Result>, render?: Render<Args>, printing: Printing = {}) {
     return async (...args: Args) => {
       const attempt = async () => {
         const result = await fn(...args)
@@ -263,7 +267,7 @@ export function createRun(program: Command, { signIn, updateNotice }: { signIn: 
         state.outcome = result.exit ?? EXIT.ok
 
         if (result.error) state.error = result.error
-        out(result, render, args)
+        out(result, render, printing, args)
       }
 
       try {

@@ -95,3 +95,68 @@ test('an answer with talks is printed in the view of an agent, also in fields th
     await pc.close()
   }
 })
+
+/** Commands without the view: why, and for one that prints an answer of the service, how to call it */
+const AS_IT_IS = {
+  login: { why: 'the CLI builds the link and the code' },
+  logout: { why: 'the CLI builds the outcome' },
+  whoami: { why: 'the account', args: ['whoami'] },
+  doctor: { why: 'a report the CLI builds' },
+  commands: { why: 'the manifest of the CLI' },
+  'talks react': { why: 'the outcome of a change', args: ['talks', 'react', 'one', 'like'] },
+  'favorites add': { why: 'the outcome of a change', args: ['favorites', 'add', 'one'] },
+  'favorites remove': { why: 'the outcome of a change', args: ['favorites', 'remove', 'one'] },
+  'profile get': { why: 'interests and topics', args: ['profile', 'get'] },
+  'profile update': { why: 'the outcome of a change' },
+  'onboarding topics': { why: 'topics, cut to their fields' },
+  'onboarding deck': { why: 'cards the CLI builds: no video, no times' },
+  'onboarding react': { why: 'cards the CLI builds: no video, no times' },
+  'onboarding finish': { why: 'the CLI builds the outcome' },
+  inbox: { why: 'letters of the project' },
+  'inbox subscribe': { why: 'the outcome of a change', args: ['inbox', 'subscribe'] },
+  'inbox unsubscribe': { why: 'the outcome of a change', args: ['inbox', 'unsubscribe'] },
+  mailings: { why: 'switches of mailings' },
+  'mailings set': { why: 'the outcome of a change', args: ['mailings', 'set', 'all', 'off'] },
+  'telegram connect': { why: 'the link to the bot' },
+  'telegram status': { why: 'the state of the link' },
+  suggest: { why: 'the outcome of a change', args: ['suggest', 'more talks'] },
+  feedback: { why: 'the outcome of a change', args: ['feedback', 'went wrong'] },
+  'share create': { why: 'a page of the user: it counts its talks and holds none' },
+  'share publish': { why: 'a page of the user', args: ['share', 'publish', 'abcdefghijkm'] },
+  'share list': { why: 'pages of the user', args: ['share', 'list'] },
+  'share get': { why: 'a page of the user', args: ['share', 'get', 'abcdefghijkm'] },
+  'share update': { why: 'a page of the user', args: ['share', 'update', 'abcdefghijkm', '--title', 'T'] },
+  'share visibility': { why: 'a page of the user', args: ['share', 'visibility', 'abcdefghijkm', 'unlisted'] },
+  'share delete': { why: 'the outcome of a change', args: ['share', 'delete', 'abcdefghijkm', '--confirm'] },
+  request: { why: 'the answer as it came is its purpose', args: ['request', '/api/knowledge/talks/one'] },
+  skill: { why: 'prints the file of the skill' },
+  'skill update': { why: 'local files of the skill' },
+  'skill topics': { why: 'topics shipped with the CLI' },
+  'skill read': { why: 'topics shipped with the CLI' },
+  'skill search': { why: 'topics shipped with the CLI' },
+  'skill personalize': { why: 'the CLI builds the outcome' },
+}
+
+test('every command declares the view or is listed without it, and then prints the answer as it is', async () => {
+  const pc = await machine(() => ({ body: talk }), { signedIn: true })
+
+  try {
+    const { commands } = JSON.parse((await pc.cli(['--json', 'commands'])).stdout)
+
+    assert.deepEqual(
+      commands.map(command => command.name).sort(),
+      [...Object.keys(TALKS), ...Object.keys(AS_IT_IS)].sort(),
+      'a new command is added to one of the lists'
+    )
+
+    for (const [name, { args }] of Object.entries(AS_IT_IS)) {
+      if (!args) continue
+      const { code, stdout, stderr } = await pc.cli(['--json', ...args])
+
+      assert.equal(code, 0, `${name}: ${stderr}`)
+      assert.deepEqual(probes(JSON.parse(stdout)), [probe], name)
+    }
+  } finally {
+    await pc.close()
+  }
+})
