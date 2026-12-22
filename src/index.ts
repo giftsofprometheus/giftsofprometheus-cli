@@ -6,27 +6,17 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createRequire } from 'node:module'
 import { installationId as createdInstallationId } from './installation.js'
-import { fileURLToPath } from 'node:url'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import * as text from './render.js'
 import { printable } from './render.js'
-import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
-import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
-import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
-import {
-  invocation,
-  NO_TELEMETRY_FLAG,
-  sendDetached,
-  TELEMETRY_TIMEOUT_MS,
-  telemetryError,
-  telemetryOffBy,
-  telemetryTarget,
-  type TelemetryReport,
-} from './telemetry.js'
-import { ApiError, base, checked, DeadlineReached, keepRaw, type Limits, rawBody, send, TransportError, UsageError } from './transport.js'
+import { listShape } from './agent-view.js'
+import { EXIT } from './exit.js'
+import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
+import { detectAgent, OUTPUT_MODES } from './output.js'
+import { detectedLauncher, installed, packageRoot, shellArg, shellQuote, updateCommand, version } from './package.js'
+import { createRun, escapeC1, FEEDBACK_PLACEHOLDER, type Render, type Result, view } from './run.js'
 import {
   changePending,
   clientFile,
@@ -38,7 +28,6 @@ import {
   pendingLogin,
   pendingTelegram,
   readState,
-  releaseLocks,
   saveJson,
   searchesFile,
   secureDirectory,
@@ -49,11 +38,13 @@ import {
   updateState,
   withLock,
 } from './state.js'
+import { NO_TELEMETRY_FLAG, telemetryOffBy, telemetryTarget } from './telemetry.js'
+import { ApiError, base, checked, DeadlineReached, keepRaw, type Limits, send, TransportError, UsageError } from './transport.js'
 import { living, pendingDocument, type Poll, reusable, sleep, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, waitFor } from './wait.js'
 
-const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
-
 const program = new Command()
+
+const { state, run, start, hint, cmd, output, jsonMode } = createRun(program, { signIn, updateNotice })
 
 const TELEGRAM_CHANNEL = 'https://t.me/giftsofprometheus'
 
@@ -98,39 +89,6 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
   return parsed.data
 }
 
-/** The output mode the flags ask for; two different ones are refused */
-function outputFlag(): OutputMode | undefined {
-  const options = program.opts<{ json?: boolean; text?: boolean; output?: OutputMode }>()
-  const fromOption = options.output !== undefined && program.getOptionValueSource('output') === 'cli' ? options.output : undefined
-  const asked = new Set([...(options.json ? ['json' as const] : []), ...(options.text ? ['text' as const] : []), ...(fromOption ? [fromOption] : [])])
-
-  if (asked.size > 1) throw new UsageError('Choose one output mode: --json, --text or -o text|json')
-
-  return [...asked][0]
-}
-
-let resolvedOutput: Output | undefined
-
-/** Resolved once the options are parsed; before that (a parse error) a conflict of flags falls back to the environment */
-function output(): Output {
-  if (resolvedOutput) return resolvedOutput
-
-  let flag: OutputMode | undefined
-
-  try {
-    flag = outputFlag()
-  } catch {
-    flag = undefined
-  }
-
-  return resolveOutput(flag, process.env, Boolean(process.stdout.isTTY))
-}
-
-const jsonMode = () => output().mode === 'json'
-
-// Set when a command returns a response it could not check; the text form then shows it as JSON instead of reading it
-let unchecked = false
-
 /** How this client names itself. Its parts are read from disk by the first request of a run, never by a run without one */
 async function clientHeaders() {
   const installation = await installationId()
@@ -157,22 +115,6 @@ async function request(path: string, method = 'GET', body?: unknown, authenticat
 
   return data
 }
-
-/** Turns a command's result into text for a person; null when the result has an unexpected shape */
-type Render<Args extends unknown[]> = (value: unknown, ...args: Args) => string | null
-
-/** A renderer that checks the shape first, so a service change shows the JSON instead of crashing the command */
-const view =
-  <T, Args extends unknown[] = unknown[]>(schema: z.ZodType<T>, format: (value: T, ...args: Args) => string): Render<Args> =>
-  (value, ...args) => {
-    const parsed = schema.safeParse(value)
-
-    try {
-      return parsed.success ? format(parsed.data, ...args) : null
-    } catch {
-      return null
-    }
-  }
 
 // What only the service checks, so a dry run cannot promise it
 const DRY_RUN_NOTE = 'The input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call'
@@ -203,283 +145,24 @@ const orDryRun =
   (value, ...args) =>
     dryRunView(value) ?? render(value, ...args)
 
-// Next-step hints go to stderr after the output, so a person reads them last and stdout stays the result
-const hints: Array<{ json: string; human: string | null }> = []
+/** Signs a person at the terminal in through the browser while the command waits */
+async function signIn() {
+  const device = await personLogin()
+  console.error(`Sign-in needed. Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
+  const signed = await waitLogin(device, Infinity)
 
-/** `human` replaces the line for a person; null shows nothing, when the text output already says it */
-const hint = (json: string, human: string | null = json) => hints.push({ json: printable(json), human: human === null ? null : printable(human) })
-
-// JSON.stringify escapes C0 control characters but not DEL and C1; a person's terminal would interpret those
-// oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
-const escapeC1 = (json: string) => json.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
-
-// `request` prints the answer of the service as it came, without the agent's view of a talk
-let asServed = false
-
-/** JSON for a stream that is a terminal gets DEL and C1 escaped, as a person's terminal would act on them; a pipe gets it as it is */
-const forTerminal = (json: string, stream: NodeJS.WriteStream) => (stream.isTTY ? escapeC1(json) : json)
-
-// JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
-function out<Args extends unknown[]>(value: unknown, render: Render<Args> | undefined, args: Args) {
-  const json = jsonMode()
-  const raw = program.opts<{ raw?: boolean }>().raw ? rawBody(value) : undefined
-
-  if (program.opts<{ raw?: boolean }>().raw)
-    // The answer as the service sent it; a terminal still gets DEL and C1 escaped. A result the CLI builds itself stays its JSON
-    console.log(raw === undefined ? JSON.stringify(value) : process.stdout.isTTY ? escapeC1(raw) : raw)
-  else
-    console.log(
-      json
-        ? forTerminal(JSON.stringify(withNext(asServed ? value : agentView(value), hints)), process.stdout)
-        : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2)))
-    )
-
-  for (const line of hints.splice(0)) {
-    if (json) console.error(line.json)
-    else if (line.human !== null) console.error(text.dim(line.human))
-  }
+  // A wait without a limit ends signed in or expired (an error): never pending, so this only narrows the type
+  if (!('signedIn' in signed.data)) throw new ApiError('The sign-in did not finish')
+  console.error(text.signedIn({ signedIn: true }))
 }
-
-/**
- * The hints of a JSON result also in it, as `next`, first: an agent that drops stderr (`2>/dev/null`) still reads them,
- * and a client that cuts a long output keeps them. They stay on stderr too, where older skills look for them.
- */
-function withNext(value: unknown, lines: ReadonlyArray<{ json: string }>) {
-  const record = listShape.safeParse(value)
-
-  if (!record.success || Array.isArray(value) || !lines.length) return value
-
-  return { next: lines.map(line => line.json.replace(/^Next: /, '')), ...record.data }
-}
-
-// A speaker of a talk: the service sends `organization` null when the data has no company
-const speakerShape = z.object({ organization: z.string().nullable() }).loose()
-
-/**
- * A result as an agent reads it in JSON (`--raw` keeps the answer of the service): the page `url` is the one link of a
- * talk, without the video address and the API path of its content (`talks get` names the video `videoUrl`); a speaker of a
- * talk without a company says so (the speakers that a search names as matches are not talks' speakers and have no such
- * field); passages come without the site's summary of the talk next to them, whose numbers are not the speakers' words.
- */
-function agentView(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(agentView)
-  const record = listShape.safeParse(value)
-
-  if (!record.success) return value
-  const view = new Map(Object.entries(record.data).map(([key, field]) => [key, agentView(field)]))
-  const slug = z.string().min(1).safeParse(view.get('slug'))
-
-  // A service from before page links sends none: the link of the talk page is made of its slug, as the text form does
-  if (!view.has('url') && slug.success && (view.has('publication') || view.has('contentUrl'))) view.set('url', `${base}/talks/${encodeURIComponent(slug.data)}`)
-
-  if (z.string().safeParse(view.get('url')).success && (view.has('publication') || view.has('contentUrl'))) {
-    view.delete('publication')
-    view.delete('contentUrl')
-  }
-
-  // A chapter, a paragraph or a passage gives its times as `--from`/`--to` take them, next to `startMs`/`endMs` in
-  // milliseconds: agents passed the milliseconds as seconds and read past the end of the talk
-  if (z.string().safeParse(view.get('title') ?? view.get('text')).success) {
-    const start = z.number().safeParse(view.get('startMs'))
-    const end = z.number().safeParse(view.get('endMs'))
-
-    if (start.success) view.set('from', clock(Math.floor(start.data / 1000)))
-
-    if (end.success) view.set('to', clock(Math.ceil(end.data / 1000)))
-  }
-
-  const talk = listShape.safeParse(view.get('talk'))
-
-  if (Array.isArray(view.get('passages')) && talk.success) view.set('talk', { ...talk.data, description: undefined })
-  const speakers = view.get('speakers')
-
-  // Only the speakers of a talk or a transcript, which have a title
-  if (Array.isArray(speakers) && z.string().safeParse(view.get('title')).success)
-    view.set(
-      'speakers',
-      speakers.map(speaker => {
-        const known = speakerShape.safeParse(speaker)
-
-        return known.success && !known.data.organization ? { ...known.data, organization: null, organizationNote: 'no company in the data' } : speaker
-      })
-    )
-
-  return Object.fromEntries(view)
-}
-
-// What an agent must do on 401. It is in the error itself, so an agent without the skill also knows to sign the user in
-const SIGN_IN_STEPS =
-  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher, give the user the link and the code in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.'
-
-const interactive = () => !jsonMode() && personAtTerminal(process.env, Boolean(process.stdin.isTTY), Boolean(process.stderr.isTTY))
-
-// The exit code of the run before `--no-fail`, for the usage report
-let runExit: ExitCode = EXIT.ok
-
-/** The exit code of the run, softened by `--no-fail`; the last call wins */
-function exit(code: ExitCode) {
-  runExit = code
-  process.exitCode = softened(code, program.opts<{ fail?: boolean }>().fail === false)
-}
-
-// How many results a search found, for the usage report; its query is never reported
-let searchResults: number | undefined
-
-// Why the run failed, for the usage report: a code of the service or of the CLI, never a message
-let runError: string | undefined
-
-// A result that is not an error but needs a person (3) or is still waiting (4): set by the command, applied after its output
-let resultExit: ExitCode = EXIT.ok
-
-const awaitPerson = () => (resultExit = EXIT.person)
-
-// Set by any printed error: the update notice is skipped then, so stderr holds the one error document
-let failed = false
-
-/** The error as one document: on stderr in JSON mode, so stdout holds only data; as lines for a person in text mode */
-// The command that runs, for the `feedback` of its errors; unknown when commander refused the call before it
-let currentCommand: string | undefined
-
-/**
- * A ready command an agent runs to tell the project where the CLI let it down, as hog does. The agent fills in what went
- * wrong; the skill says when to send it. Not on errors of `feedback` itself.
- */
-function feedbackCommand(): string | undefined {
-  if (currentCommand === 'feedback') return undefined
-
-  return `${cmd()} feedback${currentCommand ? ` --command ${shellQuote(currentCommand)}` : ''} -- '${FEEDBACK_PLACEHOLDER}'`
-}
-
-function printError(error: {
-  message: string
-  status: number
-  code?: string
-  nextStep?: string
-  findings?: Array<{ kind: string; excerpt: string; line: number }>
-  /** A failure of the CLI that the project may want to hear about: exit 1 and not the network */
-  reportable?: boolean
-}) {
-  const { message, status, code, nextStep, findings } = error
-  const feedback = error.reportable ? feedbackCommand() : undefined
-
-  failed = true
-
-  if (jsonMode())
-    console.error(
-      forTerminal(
-        JSON.stringify({
-          error: {
-            message,
-            status,
-            ...(code ? { code } : {}),
-            ...(nextStep ? { nextStep } : {}),
-            ...(findings ? { findings } : {}),
-            ...(feedback ? { feedback } : {}),
-          },
-        }),
-        process.stderr
-      )
-    )
-  else {
-    console.error(printable(message))
-
-    for (const found of findings ?? []) console.error(`  line ${found.line}: ${found.kind} ${found.excerpt}`)
-
-    if (nextStep) console.error(`Next: ${printable(nextStep)}`)
-  }
-}
-
-/**
- * A failure of the CLI itself, which the project may want to hear about: an exception of its own, an answer of a shape it
- * cannot read, or a service failure (5xx) without a code. Never an answer the service explains with a code or a 4xx,
- * the network, a wait or a sign-in that ended, nor a state of this machine the message already explains.
- */
-function cliFailure(e: unknown): boolean {
-  if (!(e instanceof ApiError)) return true
-
-  if (e instanceof TransportError || e instanceof DeadlineReached) return false
-
-  return e.code === undefined && e.status >= 500
-}
-
-function run<Args extends unknown[]>(fn: (...args: Args) => Promise<unknown>, render?: Render<Args>) {
-  return async (...args: Args) => {
-    try {
-      try {
-        out(await fn(...args), render, args)
-      } catch (e) {
-        // A person in a terminal is taken through the browser confirmation and gets the answer, instead of an error to act on
-        if (!(e instanceof ApiError && e.status === 401 && interactive())) throw e
-        const device = await personLogin()
-        console.error(`Sign-in needed. Open ${verificationUrl(device.userCode)} and confirm the code ${device.userCode}`)
-        const signed = await waitLogin(device, Infinity)
-
-        // A wait without a limit ends signed in or expired (an error): never pending, so this only narrows the type
-        if (!('signedIn' in signed)) throw new ApiError('The sign-in did not finish')
-        console.error(text.signedIn({ signedIn: true }))
-        resultExit = EXIT.ok
-        out(await fn(...args), render, args)
-      }
-
-      exit(resultExit)
-    } catch (e) {
-      hints.length = 0
-      const message = e instanceof Error ? e.message : 'Unknown error'
-      const status = e instanceof ApiError ? e.status : 1
-      const code = e instanceof ApiError ? e.code : undefined
-      // On 401 the CLI's own steps win: they say how to sign in from an agent, which the service cannot know. A person runs login
-      const signIn = jsonMode() ? SIGN_IN_STEPS : `sign in with ${cmd()} login, then repeat this command`
-      const nextStep = status === 401 ? signIn : e instanceof ApiError ? e.nextStep : undefined
-
-      const exitCode = exitFor(status, code)
-
-      runError = e instanceof TransportError ? 'network' : (code ?? 'failed')
-      printError({
-        message,
-        status,
-        ...(code ? { code } : {}),
-        ...(nextStep ? { nextStep } : {}),
-        ...(e instanceof ApiError && e.findings ? { findings: e.findings } : {}),
-        reportable: exitCode === EXIT.error && cliFailure(e),
-      })
-      exit(exitCode)
-    }
-  }
-}
-
-const packageRoot = fileURLToPath(new URL('../', import.meta.url))
 
 const bundledSkill = join(packageRoot, 'skills', 'giftsofprometheus')
-
-// Installed from npm (global or a project dependency), not a one-off npx, pnpm dlx or bunx run and not a source checkout:
-// only then is there an installed version to update
-const installed = /[\\/]node_modules[\\/]/.test(packageRoot) && !/[\\/](_npx|dlx|bunx-[^\\/]*)[\\/]/.test(packageRoot)
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const updateStateSchema = z.object({ base: z.string(), checkedAt: z.number(), latest: z.string().nullable() })
 
 const historySchema = z.array(z.object({ version: z.string(), hash: z.string(), description: z.string().nullable() }))
-
-const updateCommand = /[\\/]pnpm[\\/]global[\\/]/.test(packageRoot)
-  ? 'pnpm add -g @giftsofprometheus/cli@latest'
-  : /[\\/]\.bun[\\/]install[\\/]global[\\/]/.test(packageRoot)
-    ? 'bun add -g @giftsofprometheus/cli@latest'
-    : 'npm install -g @giftsofprometheus/cli@latest'
-
-// The command a person typed, so a hint can be pasted back as is
-const detectedLauncher = /[\\/]_npx[\\/]/.test(packageRoot)
-  ? 'npx @giftsofprometheus/cli'
-  : /[\\/]bunx-[^\\/]*[\\/]/.test(packageRoot)
-    ? 'bunx @giftsofprometheus/cli'
-    : /[\\/]dlx[\\/]/.test(packageRoot)
-      ? 'pnpm dlx @giftsofprometheus/cli'
-      : 'giftsofprometheus'
-
-// --json output keeps the commands it has always named: agents follow them, and the skill says how to run the CLI
-const jsonLauncher = /[\\/]_npx[\\/]/.test(packageRoot) ? 'npx @giftsofprometheus/cli' : 'giftsofprometheus'
-
-const cmd = () => (jsonMode() ? jsonLauncher : detectedLauncher)
 
 const context = { launcher: detectedLauncher, base }
 
@@ -862,7 +545,7 @@ const EXPIRED_BEFORE = { previous: 'expired', message: 'The previous sign-in cod
  * that says so. The lock keeps two runs from issuing two codes.
  */
 function startLoginForPerson() {
-  return withLock(`${pendingLogin}.lock`, async () => {
+  return withLock(`${pendingLogin}.lock`, async (): Promise<Result> => {
     const saved = await readState(pendingLogin, deviceLoginSchema)
 
     if (saved) {
@@ -878,8 +561,6 @@ function startLoginForPerson() {
 
       if (once === 'denied') {
         await unlink(pendingLogin).catch(() => {})
-        resultExit = EXIT.error
-        runError = 'login_denied'
 
         return signInOutcome('login_denied')
       }
@@ -887,27 +568,23 @@ function startLoginForPerson() {
       if (once !== 'pending' && once !== 'expired') return finishLogin(once.done, saved, true)
 
       if (once === 'pending' && reusable(saved.deadline)) {
-        awaitPerson()
-
-        return loginPrompt(saved)
+        return { data: loginPrompt(saved), exit: EXIT.person }
       }
 
       await unlink(pendingLogin).catch(() => {})
       const device = await startLogin()
 
       await saveJson(pendingLogin, device)
-      awaitPerson()
 
       // A code still pending but about to expire is replaced without a word; one that expired is named
-      return once === 'expired' || !living(saved.deadline) ? { ...loginPrompt(device), ...EXPIRED_BEFORE } : loginPrompt(device)
+      return { data: { ...loginPrompt(device), ...(once === 'expired' || !living(saved.deadline) ? EXPIRED_BEFORE : {}) }, exit: EXIT.person }
     }
 
     const device = await startLogin()
     await saveJson(pendingLogin, device)
-    // The user confirms the code in the browser: the agent ends its turn here (exit 3)
-    awaitPerson()
 
-    return loginPrompt(device)
+    // The user confirms the code in the browser: the agent ends its turn here (exit 3)
+    return { data: loginPrompt(device), exit: EXIT.person }
   })
 }
 
@@ -931,7 +608,7 @@ function personLogin() {
  * Without a flag: start and wait in one run, for a person. `--start` returns the link at once so an agent can show it, and
  * a repeat returns the same link and code while they live; `--wait` waits for that login at most `--timeout` seconds.
  */
-async function login(options: { start?: boolean; wait?: boolean; timeout?: string }) {
+async function login(options: { start?: boolean; wait?: boolean; timeout?: string }): Promise<Result> {
   if (options.start && options.wait) throw new UsageError('Use either --start or --wait')
 
   if (options.timeout !== undefined && !options.wait) throw new UsageError('--timeout goes with --wait')
@@ -941,15 +618,13 @@ async function login(options: { start?: boolean; wait?: boolean; timeout?: strin
     const device = await readState(pendingLogin, deviceLoginSchema)
 
     // The login finished in another run: nothing to wait for
-    if (!device && (await stored())) return { signedIn: true }
+    if (!device && (await stored())) return { data: { signedIn: true } }
 
     if (!device) throw new UsageError(`No pending login: run ${cmd()} login --start first`)
 
     // Declined or expired is an outcome of the wait, not a failure of the CLI: it comes on stdout like the others, with exit 1
     return waitLogin(device, deadline).catch(e => {
       if (!signInEnded(e)) throw e
-      resultExit = EXIT.error
-      runError = e.code
 
       return signInOutcome(e.code)
     })
@@ -1021,7 +696,7 @@ async function finishLogin(token: z.infer<typeof tokenSchema>, device: DeviceLog
   await unlink(pendingTelegram).catch(() => {})
   await forgetReading()
 
-  return { signedIn: true, expiresIn: token.expires_in }
+  return { data: { signedIn: true, expiresIn: token.expires_in } }
 }
 
 async function waitLogin(device: DeviceLogin, deadline: number) {
@@ -1044,11 +719,11 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
     throw e
   })
 
-  if ('signedIn' in result) return { signedIn: true }
+  if ('signedIn' in result) return { data: { signedIn: true } }
 
   if ('done' in result) return finishLogin(result.done, device)
 
-  if ('expired' in result && (await finishedElsewhere(device))) return { signedIn: true }
+  if ('expired' in result && (await finishedElsewhere(device))) return { data: { signedIn: true } }
 
   if ('expired' in result) {
     await changePending(pendingLogin, deviceLoginSchema, same, null)
@@ -1061,15 +736,14 @@ async function waitLogin(device: DeviceLogin, deadline: number) {
   }
 
   // Still waiting: the same code stays valid, the next wait continues (exit 4)
-  resultExit = EXIT.pending
-
   return {
-    ...pendingDocument(
+    data: pendingDocument(
       verificationUrl(device.userCode).href,
       device.userCode,
       device.deadline,
       `The user has not confirmed the code yet. Run \`${loginWait()}\` again to keep waiting, or give the user the link and the code once more if they lost them.`
     ),
+    exit: EXIT.pending,
   }
 }
 
@@ -1092,11 +766,15 @@ function signInOutcome(code: 'login_denied' | 'login_expired') {
   const denied = code === 'login_denied'
 
   return {
-    signedIn: false,
-    status: denied ? 'denied' : 'expired',
-    code,
-    message: denied ? 'The sign-in was declined in the browser.' : 'The sign-in code expired before it was confirmed.',
-    nextStep: `Say message to the user in their language and continue without the account. Start a new sign-in with ${cmd()} login --start only if they ask.`,
+    data: {
+      signedIn: false,
+      status: denied ? 'denied' : 'expired',
+      code,
+      message: denied ? 'The sign-in was declined in the browser.' : 'The sign-in code expired before it was confirmed.',
+      nextStep: `Say message to the user in their language and continue without the account. Start a new sign-in with ${cmd()} login --start only if they ask.`,
+    },
+    exit: EXIT.error,
+    error: code,
   }
 }
 
@@ -1256,7 +934,7 @@ program
         // A session issued by another service is neither revoked nor deleted: removing the file would leave that session valid
         if (saved && saved.base !== base) throw new ApiError(`The stored session belongs to ${saved.base}; run logout with GIFTSOFPROMETHEUS_URL=${saved.base}`)
 
-        if (!saved) return { signedOut: true }
+        if (!saved) return { data: { signedOut: true } }
 
         try {
           await request('/api/account/logout', 'POST')
@@ -1268,7 +946,7 @@ program
         await unlink(pendingTelegram).catch(() => {})
         await forgetReading()
 
-        return { signedOut: true }
+        return { data: { signedOut: true } }
       },
       () => 'Signed out.'
     )
@@ -1277,7 +955,7 @@ program
 program
   .command('whoami')
   .description('Show the current account')
-  .action(run(() => request('/api/account/me'), view(text.accountSchema, text.account)))
+  .action(run(async () => ({ data: await request('/api/account/me') }), view(text.accountSchema, text.account)))
 
 program
   .command('doctor')
@@ -1304,23 +982,25 @@ program
         const skills = await installedSkills().catch(() => [])
 
         return {
-          base,
-          reachable,
-          authenticated,
-          authSource: credential ? 'config' : 'missing',
-          configPath: credentials,
-          // `installed: false` for npx and source runs: they already use the version they asked for
-          update: { installed, current: version, latest, available: Boolean(installed && latest && newerVersion(latest, version)), command: updateCommand },
-          skills: skills.map(skill => ({ path: skill.path, status: skill.status, version: skill.version })),
-          // The output mode and why: an agent that gets text, or a person who gets JSON, sees what to change
-          output: output(),
-          // Whether this run's usage report is sent, and what turned it off
-          telemetry: telemetryState(),
-          nextStep: !reachable
-            ? 'Check GIFTSOFPROMETHEUS_URL and server availability'
-            : !authenticated
-              ? 'Sign in when the user agrees: run giftsofprometheus login --start and follow its nextStep'
-              : null,
+          data: {
+            base,
+            reachable,
+            authenticated,
+            authSource: credential ? 'config' : 'missing',
+            configPath: credentials,
+            // `installed: false` for npx and source runs: they already use the version they asked for
+            update: { installed, current: version, latest, available: Boolean(installed && latest && newerVersion(latest, version)), command: updateCommand },
+            skills: skills.map(skill => ({ path: skill.path, status: skill.status, version: skill.version })),
+            // The output mode and why: an agent that gets text, or a person who gets JSON, sees what to change
+            output: output(),
+            // Whether this run's usage report is sent, and what turned it off
+            telemetry: telemetryState(),
+            nextStep: !reachable
+              ? 'Check GIFTSOFPROMETHEUS_URL and server availability'
+              : !authenticated
+                ? 'Sign in when the user agrees: run giftsofprometheus login --start and follow its nextStep'
+                : null,
+          },
         }
       },
       view(text.doctorSchema, value => text.doctor(context, value))
@@ -1334,7 +1014,7 @@ program
   .description('Every command of this CLI version: arguments, options, whether sign-in is needed, examples, exit codes and the output mode')
   .action(
     run(
-      async () => manifest(),
+      async () => ({ data: manifest() }),
       () => manifestText(manifest(), detectedLauncher)
     )
   )
@@ -1364,7 +1044,6 @@ program
         const empty = emptyPassages.safeParse(result).success
         const found = z.object({ items: z.array(z.unknown()) }).safeParse(result)
 
-        searchResults = found.success ? found.data.items.length : undefined
         const seen = await rememberSearch('ask', [...queries].sort().join(' | '), !empty)
 
         // `ask` needs sign-in: the user is signed in here
@@ -1375,7 +1054,7 @@ program
           if (empty) hint(emptyAskHint(), emptyAskHuman())
         }
 
-        return withSearchFacts(result, seen)
+        return { data: withSearchFacts(result, seen), results: found.success ? found.data.items.length : undefined }
       },
       view(text.passagesSchema, value => text.passages(context, value))
     )
@@ -1473,13 +1152,6 @@ function askQueries(values: string[]) {
   return queries
 }
 
-/** Seconds as `--from`/`--to` take them: `1:30` or `1:02:03` */
-function clock(total: number) {
-  const [hours, minutes, rest] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), String(total % 60).padStart(2, '0')]
-
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`
-}
-
 /** Seconds as `90`, `1:30` or `1:02:03` */
 function seconds(value: string) {
   const parts = value.split(':')
@@ -1503,8 +1175,6 @@ const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
 const talks = program.command('talks').description('Browse talks')
 
 const pageShape = z.object({ page: z.number().int().min(1), totalPages: z.number().int().min(0) })
-
-const listShape = z.record(z.string(), z.unknown())
 
 /**
  * One page per call: the JSON names the next page, null on the last, from the page and the number of pages the
@@ -1542,8 +1212,8 @@ withFilters(
     .option('--page <page>', 'page number', positiveArg, '1')
 ).action(
   run(
-    async (options: CatalogFilters) =>
-      withNextPage(
+    async (options: CatalogFilters) => ({
+      data: withNextPage(
         await request(
           `/api/knowledge/talks?${[`page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`,
           'GET',
@@ -1551,6 +1221,7 @@ withFilters(
           false
         )
       ),
+    }),
     view(text.pageSchema, (value, options: CatalogFilters) =>
       text.talkPage(context, value, page => ['talks list', filterFlags(options), `--page ${page}`].filter(Boolean).join(' '), 'No talks on this page.')
     )
@@ -1577,7 +1248,6 @@ withFilters(
 
       const page = weakPage.safeParse(result)
 
-      searchResults = page.success ? page.data.total : undefined
       const useful = page.success && page.data.total > 0 && page.data.weak !== true
       const seen = await rememberSearch('talks', [query, options.page, filterParams(options)].join(' | '), useful)
 
@@ -1597,7 +1267,7 @@ withFilters(
           )
       }
 
-      return withSearchFacts(withNextPage(result), seen)
+      return { data: withSearchFacts(withNextPage(result), seen), results: page.success ? page.data.total : undefined }
     },
     view(text.pageSchema, (value, query: string, options: CatalogFilters) =>
       text.talkPage(
@@ -1694,7 +1364,9 @@ talks
         const video = videoShape.safeParse(talk.publication)
 
         // The page is the link of the talk; the video goes apart, for a user who asks for it
-        return keepRaw(talk, video.success && video.data.url && video.data.availability !== 'unavailable' ? { ...talk, videoUrl: video.data.url } : talk)
+        return {
+          data: keepRaw(talk, video.success && video.data.url && video.data.availability !== 'unavailable' ? { ...talk, videoUrl: video.data.url } : talk),
+        }
       },
       view(text.talkSchema, value => text.talkDetails(context, value))
     )
@@ -1736,10 +1408,7 @@ talks
         const served = options.outline ? outlineShape.safeParse(raw) : asParagraphs ? paragraphsShape.safeParse(raw) : null
         const parsed = whole || served?.success ? null : contentShape.safeParse(raw)
 
-        if (parsed && !parsed.success) {
-          if (jsonMode()) throw parsed.error
-          unchecked = true
-        }
+        if (parsed && !parsed.success && jsonMode()) throw parsed.error
 
         const content = parsed?.success ? parsed.data : null
 
@@ -1763,7 +1432,7 @@ talks
           `Next: similar talks — ${cmd()} talks similar ${shellArg(String(talk.slug))}; save to favorites — ${cmd()} favorites add ${shellArg(String(talk.slug))}${options.recId ? ` --rec-id ${options.recId}` : ''}`
         )
 
-        return result
+        return { data: result, unchecked: parsed?.success === false }
       },
       (value, _, options: { outline?: boolean }) => view(options.outline ? text.outlineSchema : text.contentSchema, text.transcript)(value)
     )
@@ -1786,7 +1455,7 @@ talks
 
         if (result.recId) hint(`Next: open one with ${cmd()} talks content <slug> --rec-id ${shellArg(result.recId)}`, null)
 
-        return result
+        return { data: result }
       },
       view(text.listSchema, value => text.talkList(context, value, 'No similar talks yet.'))
     )
@@ -1805,7 +1474,7 @@ talks
       async (id: string, reaction: string, options: { recId?: string }) => {
         const type = input(z.enum(['like', 'dislike', 'not-interested', 'clear']), reaction, 'The reaction is like, dislike, not-interested or clear')
 
-        return event(id, reactionTypes[type], options.recId)
+        return { data: await event(id, reactionTypes[type], options.recId) }
       },
       (_, id: string, reaction: string) =>
         reaction === 'clear' ? `Cleared the reaction to ${printable(id)}.` : `Recorded: ${printable(reaction)} for ${printable(id)}.`
@@ -1821,8 +1490,9 @@ favorites
   .option('--limit <limit>', 'page size, max 50', positiveArg, '20')
   .action(
     run(
-      async (o: { page: string; limit: string }) =>
-        withNextPage(await request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`)),
+      async (o: { page: string; limit: string }) => ({
+        data: withNextPage(await request(`/api/knowledge/favorites?page=${encodeURIComponent(o.page)}&limit=${encodeURIComponent(o.limit)}`)),
+      }),
       view(text.pageSchema, (value, o: { page: string; limit: string }) =>
         text.talkPage(
           context,
@@ -1841,7 +1511,7 @@ favorites
   .option('--rec-id <recId>', 'recId of the list the talk came from', recIdArg)
   .action(
     run(
-      (id: string, options: { recId?: string }) => event(id, 'bookmark', options.recId),
+      async (id: string, options: { recId?: string }) => ({ data: await event(id, 'bookmark', options.recId) }),
       (_, id: string) => `Saved ${printable(id)} to favorites.`
     )
   )
@@ -1852,7 +1522,7 @@ favorites
   .argument('<slug-or-id>')
   .action(
     run(
-      (id: string) => event(id, 'unbookmark'),
+      async (id: string) => ({ data: await event(id, 'unbookmark') }),
       (_, id: string) => `Removed ${printable(id)} from favorites.`
     )
   )
@@ -1862,7 +1532,7 @@ const profile = program.command('profile').description('Read or update interests
 profile
   .command('get')
   .description('Show interests, topics inferred from reading and the current task')
-  .action(run(() => request('/api/knowledge/profile'), view(text.profileSchema, text.profile)))
+  .action(run(async () => ({ data: await request('/api/knowledge/profile') }), view(text.profileSchema, text.profile)))
 
 const levels = z.enum(['high', 'interested', 'not_interested'])
 
@@ -1905,7 +1575,7 @@ profile
   .option('--dry-run', 'check the input and print the profile that would be saved, without saving it')
   .action(
     run(
-      updateProfile,
+      async (options: ProfileOptions & { dryRun?: boolean }) => ({ data: await updateProfile(options) }),
       orDryRun(() => `Profile updated. See it with: ${cmd()} profile get`)
     )
   )
@@ -1984,7 +1654,7 @@ async function onboardingDeck(o: { interest: string[]; queryText?: string }) {
 
   await saveJson(onboardingDraft, { ...draft, deck: deck.map(t => t.id), ...(o.queryText?.trim() ? { queryText: o.queryText.trim() } : {}) })
 
-  return keepRaw(answer, { draftId: draft.draftId, deck: deck.map((t, i) => ({ n: i + 1, ...brief(t) })) })
+  return { data: keepRaw(answer, { draftId: draft.draftId, deck: deck.map((t, i) => ({ n: i + 1, ...brief(t) })) }) }
 }
 
 // Answers refer to card numbers from `deck`, so an agent can pass the user's reply ("1, 4 yes, 3 no") without looking up IDs
@@ -2017,11 +1687,13 @@ async function onboardingReact(answers: string[]) {
 
   await saveJson(onboardingDraft, next)
 
-  return keepRaw(answer, {
-    preview: preview.map(t => ({ ...brief(t), reason: t.reason })),
-    answered: draft.deck.flatMap((id, i) => (chosen.has(id) ? [{ n: i + 1, reaction: chosen.get(id) }] : [])),
-    unanswered: draft.deck.flatMap((id, i) => (chosen.has(id) ? [] : [i + 1])),
-  })
+  return {
+    data: keepRaw(answer, {
+      preview: preview.map(t => ({ ...brief(t), reason: t.reason })),
+      answered: draft.deck.flatMap((id, i) => (chosen.has(id) ? [{ n: i + 1, reaction: chosen.get(id) }] : [])),
+      unanswered: draft.deck.flatMap((id, i) => (chosen.has(id) ? [] : [i + 1])),
+    }),
+  }
 }
 
 async function onboardingFinish(o: { queryText?: string }) {
@@ -2046,7 +1718,7 @@ async function onboardingFinish(o: { queryText?: string }) {
     .then(data => text.mailingsSchema.parse(data))
     .catch(() => null)
 
-  return { saved: true, mailings }
+  return { data: { saved: true, mailings } }
 }
 
 /** After the onboarding: the mailings and their channels as they are now, and what else the project has */
@@ -2067,11 +1739,12 @@ onboarding
   .description('List topics to match interests against; no account needed')
   .action(
     run(
-      async () =>
-        checked(
+      async () => ({
+        data: checked(
           z.object({ topics: z.array(z.object({ slug: z.string(), title: z.string(), section: z.string().nullable() })) }),
           await request('/api/knowledge/topics', 'GET', undefined, false)
         ),
+      }),
       view(text.topicsSchema, text.topicTree)
     )
   )
@@ -2123,7 +1796,7 @@ async function readInbox(o: { includeRead?: boolean }) {
 
     if (!text.inboxSchema.safeParse(data).success) throw new ApiError('The answer of the service was unreadable', 502)
 
-    return data
+    return { data }
   } catch (e) {
     if (!(e instanceof ApiError) || (e.status !== 1 && e.status < 500)) throw e
 
@@ -2136,12 +1809,12 @@ async function readInbox(o: { includeRead?: boolean }) {
 
 const inboxMailing = z.enum(['updates', 'digest', 'all'])
 
-const switchInbox = (on: boolean) => (o: { mailing: string }) => {
+const switchInbox = (on: boolean) => async (o: { mailing: string }) => {
   const mailing = inboxMailing.safeParse(o.mailing)
 
   if (!mailing.success) throw new UsageError('--mailing is updates, digest or all')
 
-  return request('/api/knowledge/inbox/subscription', 'POST', { on, mailing: mailing.data })
+  return { data: await request('/api/knowledge/inbox/subscription', 'POST', { on, mailing: mailing.data }) }
 }
 
 inbox
@@ -2163,7 +1836,7 @@ inbox
 const mailingsCommand = program
   .command('mailings')
   .description('Show the mailings of the project (weekly letter, project news) by channel: email, agent inbox, Telegram')
-  .action(run(async () => checked(text.mailingsSchema, await request('/api/knowledge/mailings', 'GET')), view(text.mailingsSchema, text.mailings)))
+  .action(run(async () => ({ data: checked(text.mailingsSchema, await request('/api/knowledge/mailings', 'GET')) }), view(text.mailingsSchema, text.mailings)))
 
 mailingsCommand
   .command('set')
@@ -2180,7 +1853,7 @@ mailingsCommand
 
         if (!input.success) throw new UsageError('Use: mailings set <digest|updates|all> <on|off> [--channel email|agent]')
 
-        return request('/api/knowledge/mailings', 'POST', input.data)
+        return { data: await request('/api/knowledge/mailings', 'POST', input.data) }
       },
       view(text.mailingSetSchema, text.mailingSet)
     )
@@ -2233,7 +1906,7 @@ async function savedTelegramLink(use: 'give' | 'wait'): Promise<TelegramLink | n
  * Waits until the user pressed Start in the bot, at most until `deadline`, with the saved link. A linked Telegram is the
  * state (exit 0); a wait that ran out is the pending link (exit 4).
  */
-async function waitTelegram(link: TelegramLink, deadline: number) {
+async function waitTelegram(link: TelegramLink, deadline: number): Promise<Result> {
   const result = await waitFor<TelegramState>({
     poll: async until => {
       try {
@@ -2254,7 +1927,7 @@ async function waitTelegram(link: TelegramLink, deadline: number) {
   if ('done' in result) {
     await changePending(pendingTelegram, telegramLinkSchema, saved => saved.url === link.url, null)
 
-    return result.done
+    return { data: result.done }
   }
 
   if ('expired' in result) {
@@ -2262,9 +1935,7 @@ async function waitTelegram(link: TelegramLink, deadline: number) {
     throw telegramLinkExpired()
   }
 
-  resultExit = EXIT.pending
-
-  return telegramPending(link, `Telegram is not linked yet. Run \`${telegramWait()}\` again to keep waiting.`)
+  return { data: telegramPending(link, `Telegram is not linked yet. Run \`${telegramWait()}\` again to keep waiting.`), exit: EXIT.pending }
 }
 
 const telegramLinkExpired = () =>
@@ -2281,7 +1952,7 @@ const noTelegramLink = () =>
 
 /** The text of a telegram command: a wait that ran out is rendered as one, with its next step */
 const telegramView = (value: unknown) =>
-  resultExit === EXIT.pending ? view(text.pendingSchema, text.pending)(value) : view(text.telegramSchema, text.telegram)(value)
+  state.outcome === EXIT.pending ? view(text.pendingSchema, text.pending)(value) : view(text.telegramSchema, text.telegram)(value)
 
 const telegramCommand = program.command('telegram').description('The Telegram bot that sends project news and the weekly letter')
 
@@ -2341,18 +2012,17 @@ telegramCommand
 
       // The --timeout passed before there was a link to give: still waiting, with nothing for the user yet (exit 4)
       if (issued === null) {
-        resultExit = EXIT.pending
-
-        return pendingDocument(null, null, null, `No link yet: the service did not give one within --timeout. Run \`${cmd()} telegram connect\` again.`)
+        return {
+          data: pendingDocument(null, null, null, `No link yet: the service did not give one within --timeout. Run \`${cmd()} telegram connect\` again.`),
+          exit: EXIT.pending,
+        }
       }
 
-      if (!issued.link) return issued.state
+      if (!issued.link) return { data: issued.state }
 
       if (!o.wait) {
         // The user opens the link in Telegram and presses Start: a person acts next (exit 3)
-        awaitPerson()
-
-        return keepRaw(issued.state, telegramPending(issued.link, openLinkStep()))
+        return { data: keepRaw(issued.state, telegramPending(issued.link, openLinkStep())), exit: EXIT.person }
       }
 
       // A person in a terminal needs the link while this run waits; JSON keeps it in the answer only
@@ -2376,24 +2046,26 @@ telegramCommand
 
       // The wait polls the status at once, within the deadline
       if (link) return waitTelegram(link, deadline)
-      let state: TelegramState
+      let current: TelegramState
 
       try {
-        state = await telegramState('/api/knowledge/telegram', 'GET', o.wait ? deadline : Infinity)
+        current = await telegramState('/api/knowledge/telegram', 'GET', o.wait ? deadline : Infinity)
       } catch (e) {
         if (!(e instanceof DeadlineReached)) throw e
         // The status did not come within the wait: a wait that ran out, as with a link (exit 4)
-        resultExit = EXIT.pending
 
-        return pendingDocument(null, null, null, `The status of Telegram did not come within --timeout. Run \`${telegramWait()}\` again.`)
+        return {
+          data: pendingDocument(null, null, null, `The status of Telegram did not come within --timeout. Run \`${telegramWait()}\` again.`),
+          exit: EXIT.pending,
+        }
       }
 
-      if (state.linked) await unlink(pendingTelegram).catch(() => {})
+      if (current.linked) await unlink(pendingTelegram).catch(() => {})
 
       // A link that expired unopened is named as such, like the end of a wait with it
-      if (o.wait && !state.linked) throw saved ? telegramLinkExpired() : noTelegramLink()
+      if (o.wait && !current.linked) throw saved ? telegramLinkExpired() : noTelegramLink()
 
-      return state
+      return { data: current }
     }, telegramView)
   )
 
@@ -2479,7 +2151,7 @@ program
         if (!input.success)
           throw new UsageError(`Use: suggest [--link <https://…>]… [--query <query>] -- '<3-2000 characters>' (at most ${SUGGEST_LINKS_MAX} links)`)
 
-        return sendSuggestion(input.data)
+        return { data: await sendSuggestion(input.data) }
       },
       view(text.suggestedSchema, text.suggested)
     )
@@ -2490,8 +2162,6 @@ program
 const FEEDBACK_TEXT_MAX = 2000
 
 const FEEDBACK_COMMAND_MAX = 200
-
-const FEEDBACK_PLACEHOLDER = '<what went wrong and what you expected>'
 
 program
   .command('feedback')
@@ -2518,7 +2188,7 @@ program
         const agent = detectedAgent()
 
         // With the session when signed in: the project sees whose it is, and the member's daily limit applies. Never repeated, so it arrives once
-        return request(
+        const data = await request(
           '/api/knowledge/feedback',
           'POST',
           { text: input.data.text, ...(input.data.command ? { command: input.data.command } : {}), version, ...(agent ? { agent } : {}) },
@@ -2535,6 +2205,8 @@ program
             )
           throw e
         })
+
+        return { data }
       },
       () => 'Thank you: the feedback reached the project.'
     )
@@ -2545,7 +2217,7 @@ program
   .description('Get personalized recommendations')
   .action(
     run(
-      () => request('/api/knowledge/feed'),
+      async () => ({ data: await request('/api/knowledge/feed') }),
       view(text.listSchema, value => text.talkList(context, value, `No recommendations yet. Build a profile with: ${cmd()} onboarding topics`))
     )
   )
@@ -2699,7 +2371,7 @@ share
     run(async (options: { title: string; question: string; file: string; dryRun?: boolean }) => {
       const body = { ...(await shareContent(options)), sourceAgent: detectedAgent(), cliVersion: version }
 
-      if (options.dryRun) return dryRun('POST', SHARES, body, shownContent(body))
+      if (options.dryRun) return { data: dryRun('POST', SHARES, body, shownContent(body)) }
 
       // Never repeated: a repeat after a lost answer would leave a second draft
       const result = await request(SHARES, 'POST', body, true, { timeoutMs: 60_000, retry: false })
@@ -2709,7 +2381,7 @@ share
         'Check the draft at the link above, then publish it with: share publish <id>'
       )
 
-      return result
+      return { data: result }
     }, orDryRun(shareView))
   )
 
@@ -2723,8 +2395,9 @@ share
   .addOption(new Option('--confirm-public', 'the older name of --confirm').hideHelp())
   .action(
     run(
-      (id: string, options: AccessOptions) =>
-        request(`${SHARES}/${shareId(id)}/publish`, 'POST', accessBody(options, `${cmd()} share publish ${shareId(id)} --visibility public`)),
+      async (id: string, options: AccessOptions) => ({
+        data: await request(`${SHARES}/${shareId(id)}/publish`, 'POST', accessBody(options, `${cmd()} share publish ${shareId(id)} --visibility public`)),
+      }),
       shareView
     )
   )
@@ -2735,7 +2408,7 @@ share
   .action(
     run(
       // The service returns every page of the user at once: there is never a next one
-      async () => withNextPage(await request(SHARES)),
+      async () => ({ data: withNextPage(await request(SHARES)) }),
       view(text.shareListSchema, value => text.shareList(value, `No pages yet. Upload an answer with: ${cmd()} share create`))
     )
   )
@@ -2744,7 +2417,7 @@ share
   .command('get')
   .description('One page with its Markdown, for an update')
   .argument('<id>')
-  .action(run((id: string) => request(`${SHARES}/${shareId(id)}`), view(text.sharePageSchema, text.sharePage)))
+  .action(run(async (id: string) => ({ data: await request(`${SHARES}/${shareId(id)}`) }), view(text.sharePageSchema, text.sharePage)))
 
 share
   .command('update')
@@ -2764,7 +2437,7 @@ share
       // An empty value is refused, not dropped silently
       const body = await shareContent(options)
 
-      return options.dryRun ? dryRun('PATCH', path, body, shownContent(body)) : request(path, 'PATCH', body, true, { timeoutMs: 60_000 })
+      return { data: options.dryRun ? dryRun('PATCH', path, body, shownContent(body)) : await request(path, 'PATCH', body, true, { timeoutMs: 60_000 }) }
     }, orDryRun(shareView))
   )
 
@@ -2778,12 +2451,13 @@ share
   .addOption(new Option('--confirm-public', 'the older name of --confirm').hideHelp())
   .action(
     run(
-      (id: string, mode: string, options: AccessOptions) =>
-        request(
+      async (id: string, mode: string, options: AccessOptions) => ({
+        data: await request(
           `${SHARES}/${shareId(id)}/visibility`,
           'PATCH',
           accessBody({ ...options, visibility: mode }, `${cmd()} share visibility ${shareId(id)} public`)
         ),
+      }),
       shareView
     )
   )
@@ -2806,7 +2480,7 @@ share
             `Ask the user whether to delete the page ${id}; only after they agree, run ${cmd()} share delete ${id} --confirm`
           )
 
-        return request(path, 'DELETE')
+        return { data: await request(path, 'DELETE') }
       },
       (_, id: string) => `Deleted ${printable(id)}.`
     )
@@ -2816,13 +2490,7 @@ program
   .command('request')
   .description('Make an authenticated GET request to a Knowledge API path, e.g. /api/knowledge/profile')
   .argument('<path>')
-  .action(
-    run((path: string) => {
-      asServed = true
-
-      return request(path)
-    })
-  )
+  .action(run(async (path: string) => ({ data: await request(path), asServed: true })))
 
 const skill = program
   .command('skill')
@@ -2838,7 +2506,7 @@ skill
   .option('--force', 'also replace copies that were edited by hand')
   .action(
     run(
-      (options: { force?: boolean }) => updateSkills(Boolean(options.force)),
+      async (options: { force?: boolean }) => ({ data: await updateSkills(Boolean(options.force)) }),
       view(text.skillUpdateSchema, value => text.skillUpdate(context, value))
     )
   )
@@ -2876,7 +2544,7 @@ skill
   .description('List the topics of the skill: the details of each kind of task, read one with skill read')
   .action(
     run(
-      async () => ({ topics: (await cliTopics()).map(topic => ({ name: topic.name, summary: topic.summary })) }),
+      async () => ({ data: { topics: (await cliTopics()).map(topic => ({ name: topic.name, summary: topic.summary })) } }),
       view(text.skillTopicsSchema, value => text.skillTopics(context, value))
     )
   )
@@ -2886,7 +2554,9 @@ skill
   .description('Read one topic of the skill, or the lines of it given by --lines')
   .argument('<topic>', 'name of the topic, from skill topics')
   .option('--lines <from:to>', 'only these lines, for example 10:40 (from skill search)')
-  .action(run((name: string, options: { lines?: string }) => readTopic(name, options.lines), view(text.skillTopicSchema, text.skillTopic)))
+  .action(
+    run(async (name: string, options: { lines?: string }) => ({ data: await readTopic(name, options.lines) }), view(text.skillTopicSchema, text.skillTopic))
+  )
 
 skill
   .command('search')
@@ -2902,9 +2572,7 @@ skill
 
         const found = searchTopics(topics, joined)
 
-        searchResults = found.topics.length
-
-        return { query: joined, ...found }
+        return { data: { query: joined, ...found }, results: found.topics.length }
       },
       view(text.skillSearchSchema, value => text.skillSearch(context, value))
     )
@@ -2964,12 +2632,6 @@ function tailSource(topics: string[], explicit: string[]): TailSource | null {
 
   return fromReading === 0 ? 'explicit' : fromReading === topics.length ? 'inferred' : 'mixed'
 }
-
-// A command the user can paste into their own terminal, where the file may be writable
-const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
-
-/** A word of the service (a slug, a recId) in a ready command: as it is when it is plain, quoted otherwise */
-const shellArg = (value: string) => (/^[A-Za-z0-9._:/@%+=,-]+$/.test(value) ? value : shellQuote(value))
 
 /**
  * Adds the user's topics to the description of the skill copy the agent loaded, so the agent reaches for it on them too.
@@ -3072,7 +2734,9 @@ skill
       'decline',
     ])
   )
-  .action(run(personalizeSkill, view(text.personalizeSchema, text.personalize)))
+  .action(
+    run(async (options: { file: string; reading?: string }) => ({ data: await personalizeSkill(options) }), view(text.personalizeSchema, text.personalize))
+  )
 
 // Examples under --help of every command, from the same table as the manifest
 for (const command of runnable(program)) {
@@ -3085,87 +2749,6 @@ for (const command of runnable(program)) {
   if (examples.length) command.addHelpText('after', `\nExamples:\n${examples.map(example => `  $ giftsofprometheus ${example}`).join('\n')}`)
 }
 
-// The daily check runs after the command, so it never delays or breaks its output; doctor and skill report the same state themselves
-let skipNotice = false
-
-program.hook('preAction', (_, action) => {
-  currentCommand = commandPath(action)
-  resolvedOutput = resolveOutput(outputFlag(), process.env, Boolean(process.stdout.isTTY))
-  skipNotice = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
-})
-
-/** The output mode the arguments ask for (`--json`, `--text`, `-o`, `--output`), read without commander: the first one given */
-function outputInArgs(args: readonly string[]): OutputMode | undefined {
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] ?? ''
-
-    const value =
-      arg === '--json'
-        ? 'json'
-        : arg === '--text'
-          ? 'text'
-          : arg === '-o' || arg === '--output'
-            ? args[i + 1]
-            : arg.startsWith('--output=')
-              ? arg.slice('--output='.length)
-              : arg.startsWith('-o') && arg.length > 2
-                ? arg.slice(2)
-                : undefined
-
-    if (arg === '--') break
-    const mode = OUTPUT_MODES.find(candidate => candidate === value)
-
-    if (mode) return mode
-  }
-
-  return undefined
-}
-
-/**
- * The usage report of this run (README, «Телеметрия»): the command path, the exit code before `--no-fail` and the code of
- * the failure, the time, the names of the options given, the version, the agent and the output mode, the OS and the
- * Node.js major, the number of results of a search. Never a value, a query, a slug, a path or a message. Sent by a
- * detached process, so the command never waits for it; nothing is sent with --no-telemetry, GOP_NO_TELEMETRY or
- * DO_NOT_TRACK, or to a service without HTTPS outside localhost. Once per run, Ctrl-C included.
- */
-function reportRun() {
-  const args = process.argv.slice(2)
-
-  if (reported || telemetryOffBy(process.env, args)) return
-  reported = true
-  const target = telemetryTarget(base)
-
-  if (!target) return
-  const called = invocation(program, args)
-  // A call commander refused parsed no options: its output flag is taken from the arguments
-  const shown = resolvedOutput ?? resolveOutput(outputInArgs(args), process.env, Boolean(process.stdout.isTTY))
-
-  const report: TelemetryReport = {
-    event: 'cli_command',
-    command: currentCommand ?? called.command,
-    exitCode: runExit,
-    ...(runExit !== EXIT.ok && runError ? { error: telemetryError(runError) } : {}),
-    durationMs: Math.round(finishedMs ?? performance.now()),
-    options: called.options,
-    version,
-    agent: shown.agent,
-    output: shown.mode,
-    os: process.platform,
-    node: Number(process.versions.node.split('.')[0]),
-    ...(searchResults === undefined ? {} : { results: searchResults }),
-  }
-
-  sendDetached({
-    url: target.href,
-    headers: { 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` },
-    body: JSON.stringify(report),
-    credentials,
-    clientFile,
-    base,
-    timeoutMs: TELEMETRY_TIMEOUT_MS,
-  })
-}
-
 /** Whether the usage report is sent, and what turned it off */
 function telemetryState() {
   const off = telemetryOffBy(process.env, process.argv.slice(2)) ?? (telemetryTarget(base) ? null : 'GIFTSOFPROMETHEUS_URL')
@@ -3173,75 +2756,4 @@ function telemetryState() {
   return { on: off === null, ...(off ? { offBy: off } : {}) }
 }
 
-// Sent once: Ctrl-C may come after the report of a finished run
-let reported = false
-
-// When the command ended, before the daily update check, which is not part of its time
-let finishedMs: number | undefined
-
-// --help and --version are not reported: they run no command
-let unreported = false
-
-// Ctrl-C ends the run at once; a wait for a person stays on the service and continues with --wait. The report starts
-// before the exit: it is a detached process, so the exit does not wait for it
-process.on('SIGINT', () => {
-  runExit = EXIT.interrupted
-
-  releaseLocks()
-  finishedMs ??= performance.now()
-
-  if (!unreported) reportRun()
-  process.exit(EXIT.interrupted)
-})
-
-program
-  .parseAsync()
-  // Not after an error, a person needed (3) or a wait still pending (4): the run already said what comes next
-  .then(() => {
-    finishedMs ??= performance.now()
-
-    return skipNotice || failed || resultExit !== EXIT.ok ? undefined : updateNotice()
-  })
-  .catch(e => {
-    finishedMs ??= performance.now()
-    const thrown = z.object({ code: z.string(), exitCode: z.number().optional() }).safeParse(e)
-    const thrownCode = thrown.success ? thrown.data.code : ''
-
-    // Help asked for (`--help`, `help`) and the version are answers; a group called without its command is a bad call
-    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.version' || (thrownCode === 'commander.help' && thrown.data?.exitCode === 0)) {
-      unreported = true
-
-      return
-    }
-
-    if (thrownCode === 'commander.help') {
-      runError = USAGE_CODE
-      const group = invocation(program, process.argv.slice(2)).command
-      const parent = group ? group.split(' ').reduce<Command | undefined>((at, name) => at?.commands.find(c => c.name() === name), program) : program
-      const names = (parent?.commands ?? []).map(c => c.name()).filter(name => name !== 'help')
-
-      // A person already read the usage commander printed
-      if (jsonMode())
-        printError({
-          message: `${group || 'giftsofprometheus'} needs a command: ${names.join(', ')}`,
-          status: EXIT.usage,
-          code: USAGE_CODE,
-          nextStep: `Run ${cmd()}${group ? ` ${group}` : ''} --help for the commands and their options`,
-        })
-      exit(EXIT.usage)
-
-      return
-    }
-
-    const commander = thrownCode.startsWith('commander.')
-    const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
-
-    runError = commander ? thrownCode.slice('commander.'.length) : e instanceof ApiError && e.code ? e.code : 'failed'
-    const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
-
-    // A person already read commander's own message with the usage line
-    if (jsonMode() || !commander) printError({ message, status: usage ? EXIT.usage : EXIT.error, ...(usage ? { code: USAGE_CODE } : {}) })
-    exit(usage ? EXIT.usage : EXIT.error)
-  })
-  .then(() => (unreported ? undefined : reportRun()))
-  .catch(() => {})
+start()
