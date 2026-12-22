@@ -1,5 +1,5 @@
 {
-  "version": "0.18.0",
+  "version": "0.18.1",
   "globalOptions": ["json", "text", "output", "no-fail", "raw", "no-telemetry"],
   "commands": {
     "login": ["start", "wait", "timeout"],
