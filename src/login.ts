@@ -9,7 +9,8 @@ import { EXIT } from './exit.js'
 import { detectAgent } from './output.js'
 import { type Result } from './run.js'
 import { changePending, credentials, forgetReading, pendingLogin, pendingTelegram, readState, saveJson, stored, withLock } from './state.js'
-import { ApiError, base, DeadlineReached, type ServiceRequest, UsageError } from './transport.js'
+import { ApiError, base, DeadlineReached, UsageError } from './transport.js'
+import { type ServiceRequest } from './request.js'
 import { living, pendingDocument, type Poll, reusable, sleep, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, waitFor } from './wait.js'
 
 // Windows is skipped: a short program name is looked up in the current directory before PATH, so a checkout could plant cmd.exe,

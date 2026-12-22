@@ -56,9 +56,6 @@ const GATEWAY_STATUSES = new Set([502, 503, 504])
  */
 export type Limits = { timeoutMs?: number; retry?: boolean; deadline?: number }
 
-/** A call of the service as a command makes it, with the session unless `authenticated` is false; the answer is checked by the caller */
-export type ServiceRequest = (path: string, method?: string, body?: unknown, authenticated?: boolean, limits?: Limits) => Promise<unknown>
-
 /** `unread` is the number of unread messages of the agent inbox, which the service tells in every answer until they are read */
 type Answer = { data: unknown; unread?: number }
 

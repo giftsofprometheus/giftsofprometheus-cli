@@ -9,7 +9,8 @@ import { z } from 'zod'
 import { installed, packageRoot, shellQuote, updateCommand, version } from './package.js'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import { consentFile, readState, saveJson, skillLock, skillState, updateState, withLock } from './state.js'
-import { ApiError, base, type ServiceRequest, UsageError } from './transport.js'
+import { ApiError, base, UsageError } from './transport.js'
+import { type ServiceRequest } from './request.js'
 
 export const bundledSkill = join(packageRoot, 'skills', 'giftsofprometheus')
 
