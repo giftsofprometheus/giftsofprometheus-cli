@@ -12,8 +12,8 @@ const SEARCHES_TTL_MS = 30 * 60_000
 // Fruitless searches in a row after which the hint says to stop
 const FRUITLESS_RUN = 6
 
-// Searches within this window are one burst, useful or not: agents ran five or more in parallel for one question. Short, so
-// that searches one after another, each read before the next, do not count
+// Searches within this window are one burst, useful or not. Short, so that searches one after another, each read before the
+// next, do not count
 const BURST_MS = 45_000
 
 // Searches in a burst, this one included, after which the result says how many ran
