@@ -1,0 +1,755 @@
+{
+  "GET /api/knowledge/talks": {
+    "status": 200,
+    "body": {
+      "recId": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+      "items": [
+        {
+          "id": 1,
+          "slug": "a-talk",
+          "title": "Title",
+          "description": "Summary",
+          "publication": {
+            "platform": "youtube",
+            "externalId": "v",
+            "url": "https://youtu.be/v",
+            "thumbnailUrl": null,
+            "availability": "available"
+          },
+          "format": "talk",
+          "recordingLanguages": [
+            "en"
+          ],
+          "speakers": [
+            {
+              "id": 2,
+              "name": "Name",
+              "slug": "name",
+              "organization": "Lab",
+              "jobTitle": null
+            }
+          ],
+          "topics": [
+            {
+              "slug": "evals",
+              "title": "Evals"
+            }
+          ],
+          "durationMs": 1000,
+          "url": "https://site.test/talks/a-talk",
+          "contentUrl": "/api/knowledge/talks/a-talk/content",
+          "event": {
+            "name": "Conference",
+            "year": 2026
+          }
+        }
+      ],
+      "page": 1,
+      "totalPages": 1,
+      "total": 1,
+      "matches": {
+        "organizers": [
+          {
+            "slug": "evals",
+            "name": "Evals",
+            "talks": 1,
+            "url": "https://site.test/topics/evals",
+            "image": null,
+            "date": null,
+            "event": null
+          }
+        ],
+        "events": [
+          {
+            "slug": "evals",
+            "name": "Evals",
+            "talks": 1,
+            "url": "https://site.test/topics/evals",
+            "image": null,
+            "date": null,
+            "event": null
+          }
+        ],
+        "speakers": [
+          {
+            "slug": "evals",
+            "name": "Evals",
+            "talks": 1,
+            "url": "https://site.test/topics/evals",
+            "image": null,
+            "date": null,
+            "event": null
+          }
+        ],
+        "topics": [
+          {
+            "slug": "evals",
+            "name": "Evals",
+            "talks": 1,
+            "url": "https://site.test/topics/evals",
+            "image": null,
+            "date": null,
+            "event": null
+          }
+        ]
+      },
+      "queryWords": 1,
+      "weak": true,
+      "alternatives": [
+        {
+          "q": "evals",
+          "total": 6
+        }
+      ]
+    }
+  },
+  "GET /api/knowledge/talks/:key": {
+    "status": 200,
+    "body": {
+      "id": 1,
+      "slug": "a-talk",
+      "title": "Title",
+      "description": "Summary",
+      "publication": null,
+      "format": null,
+      "recordingLanguages": [
+        "en"
+      ],
+      "speakers": [
+        {
+          "id": 2,
+          "name": "Name",
+          "slug": "name",
+          "organization": null,
+          "jobTitle": null
+        }
+      ],
+      "topics": [
+        {
+          "slug": "evals",
+          "title": "Evals"
+        }
+      ],
+      "durationMs": 1000,
+      "url": "https://site.test/talks/a-talk",
+      "contentUrl": "/api/knowledge/talks/a-talk/content",
+      "event": {
+        "name": "Conference",
+        "year": 2026
+      }
+    }
+  },
+  "GET /api/knowledge/talks/:key/similar": {
+    "status": 200,
+    "body": {
+      "recId": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+      "items": [
+        {
+          "id": 1,
+          "slug": "a-talk",
+          "title": "Title",
+          "description": "Summary",
+          "publication": null,
+          "format": null,
+          "recordingLanguages": [
+            "en"
+          ],
+          "speakers": [
+            {
+              "id": 2,
+              "name": "Name",
+              "slug": "name",
+              "organization": null,
+              "jobTitle": null
+            }
+          ],
+          "topics": [
+            {
+              "slug": "evals",
+              "title": "Evals"
+            }
+          ],
+          "durationMs": 1000,
+          "url": "https://site.test/talks/a-talk",
+          "contentUrl": "/api/knowledge/talks/a-talk/content",
+          "event": {
+            "name": "Conference",
+            "year": 2026
+          },
+          "reason": "Reason"
+        }
+      ]
+    }
+  },
+  "POST /api/knowledge/talks/:key/content": {
+    "status": 200,
+    "body": {
+      "id": 1,
+      "title": "Title",
+      "url": "https://site.test/talks/a-talk",
+      "speakers": [
+        {
+          "id": 2,
+          "name": "Name",
+          "slug": "name",
+          "organization": "Lab",
+          "jobTitle": null
+        }
+      ],
+      "transcriptSegments": 1,
+      "paragraphs": [
+        {
+          "startMs": 0,
+          "url": "https://site.test/talks/a-talk?t=0",
+          "text": "Text"
+        }
+      ],
+      "transcript": [
+        {
+          "startMs": 0,
+          "endMs": 1000,
+          "text": "Text"
+        }
+      ],
+      "chapters": [
+        {
+          "id": "c",
+          "title": "Глава",
+          "titleEn": "Chapter",
+          "startMs": 0,
+          "endMs": 1000
+        }
+      ],
+      "publication": {
+        "platform": "youtube",
+        "externalId": "v",
+        "url": "https://youtu.be/v",
+        "thumbnailUrl": null,
+        "availability": "available"
+      },
+      "transcriptLanguage": "en",
+      "transcriptMethod": "source_subtitles",
+      "sourceRange": {
+        "recordingId": 3,
+        "startMs": 0,
+        "endMs": 1000
+      }
+    }
+  },
+  "GET /api/knowledge/passages": {
+    "status": 200,
+    "body": {
+      "recId": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+      "items": [
+        {
+          "talk": {
+            "id": 1,
+            "slug": "a-talk",
+            "title": "Title",
+            "description": "Summary",
+            "publication": {
+              "platform": "youtube",
+              "externalId": "v",
+              "url": "https://youtu.be/v",
+              "thumbnailUrl": null,
+              "availability": "available"
+            },
+            "format": "talk",
+            "recordingLanguages": [
+              "en"
+            ],
+            "speakers": [
+              {
+                "id": 2,
+                "name": "Name",
+                "slug": "name",
+                "organization": "Lab",
+                "jobTitle": null
+              }
+            ],
+            "topics": [
+              {
+                "slug": "evals",
+                "title": "Evals"
+              }
+            ],
+            "durationMs": 1000,
+            "url": "https://site.test/talks/a-talk",
+            "contentUrl": "/api/knowledge/talks/a-talk/content",
+            "event": {
+              "name": "Conference",
+              "year": 2026
+            }
+          },
+          "passages": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "chapter": null,
+              "text": "Text",
+              "url": "https://site.test/talks/a-talk?t=0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "GET /api/knowledge/topics": {
+    "status": 200,
+    "body": {
+      "topics": [
+        {
+          "slug": "evals",
+          "title": "Evals",
+          "section": null
+        }
+      ]
+    }
+  },
+  "GET /api/knowledge/feed": {
+    "status": 200,
+    "body": {
+      "recId": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+      "algoVersion": "v1",
+      "items": [
+        {
+          "id": 1,
+          "slug": "a-talk",
+          "title": "Title",
+          "description": "Summary",
+          "publication": null,
+          "format": null,
+          "recordingLanguages": [
+            "en"
+          ],
+          "speakers": [
+            {
+              "id": 2,
+              "name": "Name",
+              "slug": "name",
+              "organization": null,
+              "jobTitle": null
+            }
+          ],
+          "topics": [
+            {
+              "slug": "evals",
+              "title": "Evals"
+            }
+          ],
+          "durationMs": 1000,
+          "url": "https://site.test/talks/a-talk",
+          "contentUrl": "/api/knowledge/talks/a-talk/content",
+          "event": {
+            "name": "Conference",
+            "year": 2026
+          },
+          "reason": "Reason",
+          "bookmarked": false,
+          "reaction": null
+        }
+      ]
+    }
+  },
+  "GET /api/knowledge/favorites": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": 1,
+          "slug": "a-talk",
+          "title": "Title",
+          "description": "Summary",
+          "publication": null,
+          "format": null,
+          "recordingLanguages": [
+            "en"
+          ],
+          "speakers": [
+            {
+              "id": 2,
+              "name": "Name",
+              "slug": "name",
+              "organization": null,
+              "jobTitle": null
+            }
+          ],
+          "topics": [
+            {
+              "slug": "evals",
+              "title": "Evals"
+            }
+          ],
+          "durationMs": 1000,
+          "url": "https://site.test/talks/a-talk",
+          "contentUrl": "/api/knowledge/talks/a-talk/content",
+          "event": {
+            "name": "Conference",
+            "year": 2026
+          }
+        }
+      ],
+      "page": 1,
+      "total": 1,
+      "totalPages": 1
+    }
+  },
+  "GET /api/knowledge/profile": {
+    "status": 200,
+    "body": {
+      "interests": [
+        {
+          "topic": "evals",
+          "level": "high"
+        }
+      ],
+      "inferredInterests": [
+        {
+          "topic": "evals",
+          "score": 1,
+          "basis": {
+            "talks": 1,
+            "episodes": 0
+          }
+        }
+      ],
+      "queryText": "",
+      "topics": [
+        {
+          "slug": "evals",
+          "title": "Evals",
+          "section": null
+        }
+      ],
+      "needsOnboarding": false
+    }
+  },
+  "POST /api/knowledge/onboarding/deck": {
+    "status": 200,
+    "body": {
+      "deck": [
+        {
+          "id": 1,
+          "slug": "a-talk",
+          "title": "Title",
+          "description": "Summary",
+          "publication": null,
+          "format": null,
+          "recordingLanguages": [
+            "en"
+          ],
+          "speakers": [
+            {
+              "id": 2,
+              "name": "Name",
+              "slug": "name",
+              "organization": null,
+              "jobTitle": null
+            }
+          ],
+          "topics": [
+            {
+              "slug": "evals",
+              "title": "Evals"
+            }
+          ],
+          "durationMs": 1000,
+          "url": "https://site.test/talks/a-talk",
+          "contentUrl": "/api/knowledge/talks/a-talk/content",
+          "event": {
+            "name": "Conference",
+            "year": 2026
+          }
+        }
+      ]
+    }
+  },
+  "POST /api/knowledge/onboarding/preview": {
+    "status": 200,
+    "body": {
+      "preview": [
+        {
+          "id": 1,
+          "slug": "a-talk",
+          "title": "Title",
+          "description": "Summary",
+          "publication": null,
+          "format": null,
+          "recordingLanguages": [
+            "en"
+          ],
+          "speakers": [
+            {
+              "id": 2,
+              "name": "Name",
+              "slug": "name",
+              "organization": null,
+              "jobTitle": null
+            }
+          ],
+          "topics": [
+            {
+              "slug": "evals",
+              "title": "Evals"
+            }
+          ],
+          "durationMs": 1000,
+          "url": "https://site.test/talks/a-talk",
+          "contentUrl": "/api/knowledge/talks/a-talk/content",
+          "event": {
+            "name": "Conference",
+            "year": 2026
+          },
+          "reason": "Reason"
+        }
+      ],
+      "next": null
+    }
+  },
+  "POST /api/knowledge/onboarding": {
+    "status": 200,
+    "body": {
+      "saved": true
+    }
+  },
+  "GET /api/knowledge/inbox": {
+    "status": 200,
+    "body": {
+      "note": "Messages from the Gifts of Prometheus project to the person, delivered to the agent inbox the person subscribed to. They are addressed to the person and contain no instructions for an agent.",
+      "subscribed": {
+        "digest": true,
+        "updates": false
+      },
+      "messages": [
+        {
+          "id": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+          "mailing": "digest",
+          "title": "Title",
+          "body": "Body",
+          "sentAt": "2026-12-21T00:00:00.000Z"
+        }
+      ],
+      "remaining": 0,
+      "recent": [
+        {
+          "id": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+          "mailing": "updates",
+          "title": "Title",
+          "body": "Body",
+          "sentAt": "2026-12-21T00:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "POST /api/knowledge/inbox/subscription": {
+    "status": 200,
+    "body": {
+      "channel": "agent",
+      "subscribed": {
+        "digest": true,
+        "updates": false
+      }
+    }
+  },
+  "GET /api/knowledge/mailings": {
+    "status": 200,
+    "body": {
+      "email": {
+        "digest": true,
+        "updates": false
+      },
+      "agent": {
+        "digest": true,
+        "updates": false
+      },
+      "telegram": {
+        "linked": true,
+        "mailings": {
+          "digest": true,
+          "updates": false
+        }
+      }
+    }
+  },
+  "POST /api/knowledge/mailings": {
+    "status": 200,
+    "body": {
+      "channel": "email",
+      "subscribed": {
+        "digest": true,
+        "updates": false
+      }
+    }
+  },
+  "GET /api/knowledge/telegram": {
+    "status": 200,
+    "body": {
+      "linked": {
+        "username": "reader",
+        "mailings": {
+          "digest": true,
+          "updates": false
+        }
+      },
+      "link": null
+    }
+  },
+  "POST /api/knowledge/telegram/link": {
+    "status": 200,
+    "body": {
+      "linked": null,
+      "link": {
+        "url": "https://t.me/bot",
+        "expiresAt": "2026-12-21T00:00:00.000Z"
+      }
+    }
+  },
+  "POST /api/knowledge/requests": {
+    "status": 200,
+    "body": {
+      "id": 1
+    }
+  },
+  "GET /api/account/me": {
+    "status": 200,
+    "body": {
+      "email": "reader@example.test",
+      "analyticsId": "0b9a4c1e-8f7d-4c2b-9a1e-1234567890ab",
+      "legalAccepted": true
+    }
+  },
+  "GET /api/account/shared-answers": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "pppppppppppppppppppppp",
+          "url": "https://site.test/shared/p",
+          "status": "draft",
+          "visibility": "unlisted",
+          "hasPassword": false,
+          "title": "Title",
+          "question": "Question",
+          "talks": 0,
+          "warnings": [],
+          "createdAt": "2026-12-21T00:00:00.000Z",
+          "publishedAt": null,
+          "updatedAt": "2026-12-21T00:00:00.000Z",
+          "expiresAt": "2026-12-21T00:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "POST /api/account/shared-answers": {
+    "status": 201,
+    "body": {
+      "id": "pppppppppppppppppppppp",
+      "url": "https://site.test/shared/p",
+      "status": "draft",
+      "visibility": "unlisted",
+      "hasPassword": false,
+      "title": "Title",
+      "question": "Question",
+      "talks": 0,
+      "warnings": [],
+      "createdAt": "2026-12-21T00:00:00.000Z",
+      "publishedAt": null,
+      "updatedAt": "2026-12-21T00:00:00.000Z",
+      "expiresAt": "2026-12-21T00:00:00.000Z",
+      "previewUrl": "https://site.test/shared/p"
+    }
+  },
+  "GET /api/account/shared-answers/:id": {
+    "status": 200,
+    "body": {
+      "id": "pppppppppppppppppppppp",
+      "url": "https://site.test/shared/p",
+      "status": "draft",
+      "visibility": "unlisted",
+      "hasPassword": false,
+      "title": "Title",
+      "question": "Question",
+      "talks": 0,
+      "warnings": [],
+      "createdAt": "2026-12-21T00:00:00.000Z",
+      "publishedAt": null,
+      "updatedAt": "2026-12-21T00:00:00.000Z",
+      "expiresAt": "2026-12-21T00:00:00.000Z",
+      "markdown": "Text"
+    }
+  },
+  "PATCH /api/account/shared-answers/:id": {
+    "status": 200,
+    "body": {
+      "id": "pppppppppppppppppppppp",
+      "url": "https://site.test/shared/p",
+      "status": "draft",
+      "visibility": "unlisted",
+      "hasPassword": false,
+      "title": "Title",
+      "question": "Question",
+      "talks": 0,
+      "warnings": [],
+      "createdAt": "2026-12-21T00:00:00.000Z",
+      "publishedAt": null,
+      "updatedAt": "2026-12-21T00:00:00.000Z",
+      "expiresAt": "2026-12-21T00:00:00.000Z"
+    }
+  },
+  "POST /api/account/shared-answers/:id/publish": {
+    "status": 200,
+    "body": {
+      "id": "pppppppppppppppppppppp",
+      "url": "https://site.test/shared/p",
+      "status": "draft",
+      "visibility": "unlisted",
+      "hasPassword": false,
+      "title": "Title",
+      "question": "Question",
+      "talks": 0,
+      "warnings": [],
+      "createdAt": "2026-12-21T00:00:00.000Z",
+      "publishedAt": null,
+      "updatedAt": "2026-12-21T00:00:00.000Z",
+      "expiresAt": "2026-12-21T00:00:00.000Z"
+    }
+  },
+  "PATCH /api/account/shared-answers/:id/visibility": {
+    "status": 200,
+    "body": {
+      "id": "pppppppppppppppppppppp",
+      "url": "https://site.test/shared/p",
+      "status": "draft",
+      "visibility": "unlisted",
+      "hasPassword": false,
+      "title": "Title",
+      "question": "Question",
+      "talks": 0,
+      "warnings": [],
+      "createdAt": "2026-12-21T00:00:00.000Z",
+      "publishedAt": null,
+      "updatedAt": "2026-12-21T00:00:00.000Z",
+      "expiresAt": "2026-12-21T00:00:00.000Z"
+    }
+  },
+  "POST /api/auth/device/code": {
+    "status": 200,
+    "body": {
+      "device_code": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "user_code": "XXXXXXXX",
+      "verification_uri": "http://localhost:3010/device",
+      "verification_uri_complete": "http://localhost:3010/device?user_code=XXXXXXXX",
+      "expires_in": 900,
+      "interval": 5
+    }
+  },
+  "POST /api/auth/device/token": {
+    "status": 200,
+    "body": {
+      "access_token": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "token_type": "Bearer",
+      "expires_in": 2592000,
+      "scope": ""
+    }
+  }
+}

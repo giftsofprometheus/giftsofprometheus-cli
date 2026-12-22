@@ -18,8 +18,8 @@ test('CLI validates credentials and business responses while preserving raw JSON
     'GET /api/account/me': answers.account(),
     'GET /api/knowledge/talks/good': answers.talk({ slug: 'good', title: 'Keep this field' }),
     // Answers the CLI refuses: a talk without its id and slug, a code that is no text
-    'GET /api/knowledge/talks/bad': { title: 'Missing ID and slug' },
-    'POST /api/auth/device/code': { user_code: 123 },
+    'GET /api/knowledge/talks/bad': answers.broken('GET /api/knowledge/talks/:key', { title: 'Missing ID and slug' }),
+    'POST /api/auth/device/code': answers.broken('POST /api/auth/device/code', { user_code: 123 }),
   })
 
   const { requests } = pc
