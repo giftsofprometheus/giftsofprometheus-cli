@@ -56,11 +56,15 @@ test('CLI validates credentials and business responses while preserving raw JSON
       'a relative path says what to pass'
     )
     assert.equal(requests.length, sent, 'paths outside the public API are rejected before any request')
+    assert.deepEqual(pc.reports, [], 'nor in a usage report')
     assert.equal((await cli(['talks', 'get', 'good'])).data.title, 'Keep this field')
     assert.equal((await cli(['favorites', 'add', 'bad'])).code, 1)
     assert.equal(pc.routes().includes('POST /api/knowledge/events'), false)
     assert.equal((await cli(['login'])).code, 1)
-    assert.equal(pc.routes().includes('POST /api/auth/device/token'), false)
+    assert.equal(
+      pc.routes().some(route => route.endsWith(' /api/auth/device/token')),
+      false
+    )
   } finally {
     await pc.close()
   }
@@ -72,6 +76,9 @@ test('ask and catalog search send the saved session and validate options before 
   const pc = await machine(({ route, headers }) => {
     if (route.startsWith('GET /api/knowledge/talks?')) return { body: answers.page({ recId: answers.REC_ID, items: [] }) }
 
+    // Only the search of passages asks for a sign-in: any other address is not found
+    if (!route.startsWith('GET /api/knowledge/passages?')) return answers.serviceError(404, 'not_found')
+
     return headers.authorization ? { body: answers.passages({ items: [] }) } : answers.serviceError(401, 'login_required')
   })
 
@@ -82,6 +89,8 @@ test('ask and catalog search send the saved session and validate options before 
     const unauthenticated = await cli(['ask', 'a'])
     assert.equal(unauthenticated.data.error.status, 401)
     assert.match(unauthenticated.data.error.nextStep, /login --start/)
+    assert.deepEqual(pc.routes(), ['GET /api/knowledge/passages?q=a'])
+    assert.equal(requests.at(-1).headers.authorization, undefined)
     await cli(['talks', 'search', 'a'])
     assert.equal(requests.at(-1).headers.authorization, undefined)
     await pc.save('credentials.json', { base: pc.base, token: 'secret' })
@@ -112,6 +121,7 @@ test('ask and catalog search send the saved session and validate options before 
     ])
       assert.equal((await cli(args)).code, 2)
     assert.equal(requests.length, count)
+    assert.deepEqual(pc.reports, [])
   } finally {
     await pc.close()
   }
