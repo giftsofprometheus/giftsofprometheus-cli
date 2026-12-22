@@ -6,27 +6,17 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createRequire } from 'node:module'
 import { installationId as createdInstallationId } from './installation.js'
-import { fileURLToPath } from 'node:url'
 import { mergeSkill, newerVersion, personalDescription, skillDescription, skillHash, tailCount, tailTitle, tailTitles, tailTopics } from './skill-files.js'
 import * as text from './render.js'
 import { printable } from './render.js'
-import { EXIT, exitFor, softened, USAGE_CODE, type ExitCode } from './exit.js'
-import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
 import { parseLines, parseTopic, queryWords as topicQueryWords, renderTopic, searchTopics, sliceLines, type Topic } from './topics.js'
-import { detectAgent, OUTPUT_MODES, personAtTerminal, resolveOutput, type Output, type OutputMode } from './output.js'
-import {
-  invocation,
-  NO_TELEMETRY_FLAG,
-  sendDetached,
-  TELEMETRY_TIMEOUT_MS,
-  telemetryError,
-  telemetryOffBy,
-  telemetryTarget,
-  type TelemetryReport,
-} from './telemetry.js'
-import { ApiError, base, checked, DeadlineReached, keepRaw, type Limits, rawBody, send, TransportError, UsageError } from './transport.js'
+import { listShape } from './agent-view.js'
+import { EXIT } from './exit.js'
+import { buildManifest, COMMAND_META, commandPath, HELP_ACCOUNT, manifestText, runnable } from './manifest.js'
+import { detectAgent, OUTPUT_MODES } from './output.js'
+import { detectedLauncher, installed, packageRoot, shellArg, shellQuote, updateCommand, version } from './package.js'
+import { createRun, escapeC1, FEEDBACK_PLACEHOLDER, type Render, type Result, view } from './run.js'
 import {
   changePending,
   clientFile,
@@ -38,7 +28,6 @@ import {
   pendingLogin,
   pendingTelegram,
   readState,
-  releaseLocks,
   saveJson,
   searchesFile,
   secureDirectory,
@@ -49,11 +38,13 @@ import {
   updateState,
   withLock,
 } from './state.js'
+import { NO_TELEMETRY_FLAG, telemetryOffBy, telemetryTarget } from './telemetry.js'
+import { ApiError, base, checked, DeadlineReached, keepRaw, type Limits, send, TransportError, UsageError } from './transport.js'
 import { living, pendingDocument, type Poll, reusable, sleep, WAIT_LIMIT_MAX_S, WAIT_LIMIT_S, waitFor } from './wait.js'
 
-const { version } = z.object({ version: z.string() }).parse(createRequire(import.meta.url)('../package.json'))
-
 const program = new Command()
+
+const { state, run, start, hint, cmd, output, jsonMode } = createRun(program, { signIn, updateNotice })
 
 const TELEGRAM_CHANNEL = 'https://t.me/giftsofprometheus'
 
@@ -98,76 +89,6 @@ function input<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
   return parsed.data
 }
 
-/** The output mode the flags ask for; two different ones are refused */
-function outputFlag(): OutputMode | undefined {
-  const options = program.opts<{ json?: boolean; text?: boolean; output?: OutputMode }>()
-  const fromOption = options.output !== undefined && program.getOptionValueSource('output') === 'cli' ? options.output : undefined
-  const asked = new Set([...(options.json ? ['json' as const] : []), ...(options.text ? ['text' as const] : []), ...(fromOption ? [fromOption] : [])])
-
-  if (asked.size > 1) throw new UsageError('Choose one output mode: --json, --text or -o text|json')
-
-  return [...asked][0]
-}
-
-/** What a command gives back: its result and what the run has to know besides it */
-type Result = {
-  data: unknown
-  /** How many results a search found, for the usage report; its query is never reported */
-  results?: number | undefined
-  /** A result that is not an error but needs a person (3), is still waiting (4) or ended without what was asked (1) */
-  exit?: ExitCode
-  /** The code the usage report gives an `exit` of 1 */
-  error?: string
-  /** The answer could not be checked: the text form shows it as JSON instead of reading it */
-  unchecked?: boolean
-  /** The answer of the service as it came, without the agent's view of a talk */
-  asServed?: boolean
-}
-
-/** Everything a run learns on its way; the output, the exit code and the usage report are read from here only */
-type RunState = {
-  /** The command that runs; unknown when commander refused the call before it */
-  command?: string
-  /** Resolved once the options are parsed */
-  output?: Output
-  /** Next steps, told on stderr after the output, so a person reads them last and stdout stays the result */
-  hints: Array<{ json: string; human: string | null }>
-  results?: number | undefined
-  /** The exit code of a command that did not fail, applied after its output */
-  outcome: ExitCode
-  /** The exit code of the run before `--no-fail` */
-  exit: ExitCode
-  /** Why the run failed: a code of the service or of the CLI, never a message */
-  error?: string
-  /** An error was printed: stderr holds that one document, so no notice of an update follows */
-  failed: boolean
-  /** No notice of an update: the command reports the same state itself */
-  quiet: boolean
-  /** When the command ended, before the daily update check, which is not part of its time */
-  finishedMs?: number
-  /** The usage report went out, or there is nothing to report (`--help`, `--version`). Once: Ctrl-C may come after a finished run */
-  reported: boolean
-}
-
-const state: RunState = { hints: [], outcome: EXIT.ok, exit: EXIT.ok, failed: false, quiet: false, reported: false }
-
-/** The output mode of the run; before the options are parsed (a parse error) a conflict of flags falls back to the environment */
-function output(): Output {
-  if (state.output) return state.output
-
-  let flag: OutputMode | undefined
-
-  try {
-    flag = outputFlag()
-  } catch {
-    flag = undefined
-  }
-
-  return resolveOutput(flag, process.env, Boolean(process.stdout.isTTY))
-}
-
-const jsonMode = () => output().mode === 'json'
-
 /** How this client names itself. Its parts are read from disk by the first request of a run, never by a run without one */
 async function clientHeaders() {
   const installation = await installationId()
@@ -194,22 +115,6 @@ async function request(path: string, method = 'GET', body?: unknown, authenticat
 
   return data
 }
-
-/** Turns a command's result into text for a person; null when the result has an unexpected shape */
-type Render<Args extends unknown[]> = (value: unknown, ...args: Args) => string | null
-
-/** A renderer that checks the shape first, so a service change shows the JSON instead of crashing the command */
-const view =
-  <T, Args extends unknown[] = unknown[]>(schema: z.ZodType<T>, format: (value: T, ...args: Args) => string): Render<Args> =>
-  (value, ...args) => {
-    const parsed = schema.safeParse(value)
-
-    try {
-      return parsed.success ? format(parsed.data, ...args) : null
-    } catch {
-      return null
-    }
-  }
 
 // What only the service checks, so a dry run cannot promise it
 const DRY_RUN_NOTE = 'The input passed the checks of the CLI. The service checks the sign-in, secrets in the text and its own limits only on the real call'
@@ -240,179 +145,6 @@ const orDryRun =
   (value, ...args) =>
     dryRunView(value) ?? render(value, ...args)
 
-/** `human` replaces the line for a person; null shows nothing, when the text output already says it */
-const hint = (json: string, human: string | null = json) => state.hints.push({ json: printable(json), human: human === null ? null : printable(human) })
-
-// JSON.stringify escapes C0 control characters but not DEL and C1; a person's terminal would interpret those
-// oxlint-disable-next-line no-control-regex -- matching control characters is the purpose of this expression
-const escapeC1 = (json: string) => json.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
-
-/** JSON for a stream that is a terminal gets DEL and C1 escaped, as a person's terminal would act on them; a pipe gets it as it is */
-const forTerminal = (json: string, stream: NodeJS.WriteStream) => (stream.isTTY ? escapeC1(json) : json)
-
-// JSON mode: one JSON document for agents. Text mode: text for a person, or indented JSON where a command has no text form
-function out<Args extends unknown[]>({ data: value, unchecked, asServed }: Result, render: Render<Args> | undefined, args: Args) {
-  const json = jsonMode()
-  const raw = program.opts<{ raw?: boolean }>().raw ? rawBody(value) : undefined
-
-  if (program.opts<{ raw?: boolean }>().raw)
-    // The answer as the service sent it; a terminal still gets DEL and C1 escaped. A result the CLI builds itself stays its JSON
-    console.log(raw === undefined ? JSON.stringify(value) : process.stdout.isTTY ? escapeC1(raw) : raw)
-  else
-    console.log(
-      json
-        ? forTerminal(JSON.stringify(withNext(asServed ? value : agentView(value), state.hints)), process.stdout)
-        : ((unchecked ? null : render?.(value, ...args)) ?? escapeC1(JSON.stringify(value, null, 2)))
-    )
-
-  for (const line of state.hints.splice(0)) {
-    if (json) console.error(line.json)
-    else if (line.human !== null) console.error(text.dim(line.human))
-  }
-}
-
-/**
- * The hints of a JSON result also in it, as `next`, first: an agent that drops stderr (`2>/dev/null`) still reads them,
- * and a client that cuts a long output keeps them. They stay on stderr too, where older skills look for them.
- */
-function withNext(value: unknown, lines: ReadonlyArray<{ json: string }>) {
-  const record = listShape.safeParse(value)
-
-  if (!record.success || Array.isArray(value) || !lines.length) return value
-
-  return { next: lines.map(line => line.json.replace(/^Next: /, '')), ...record.data }
-}
-
-// A speaker of a talk: the service sends `organization` null when the data has no company
-const speakerShape = z.object({ organization: z.string().nullable() }).loose()
-
-/**
- * A result as an agent reads it in JSON (`--raw` keeps the answer of the service): the page `url` is the one link of a
- * talk, without the video address and the API path of its content (`talks get` names the video `videoUrl`); a speaker of a
- * talk without a company says so (the speakers that a search names as matches are not talks' speakers and have no such
- * field); passages come without the site's summary of the talk next to them, whose numbers are not the speakers' words.
- */
-function agentView(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(agentView)
-  const record = listShape.safeParse(value)
-
-  if (!record.success) return value
-  const view = new Map(Object.entries(record.data).map(([key, field]) => [key, agentView(field)]))
-  const slug = z.string().min(1).safeParse(view.get('slug'))
-
-  // A service from before page links sends none: the link of the talk page is made of its slug, as the text form does
-  if (!view.has('url') && slug.success && (view.has('publication') || view.has('contentUrl'))) view.set('url', `${base}/talks/${encodeURIComponent(slug.data)}`)
-
-  if (z.string().safeParse(view.get('url')).success && (view.has('publication') || view.has('contentUrl'))) {
-    view.delete('publication')
-    view.delete('contentUrl')
-  }
-
-  // A chapter, a paragraph or a passage gives its times as `--from`/`--to` take them, next to `startMs`/`endMs` in
-  // milliseconds: agents passed the milliseconds as seconds and read past the end of the talk
-  if (z.string().safeParse(view.get('title') ?? view.get('text')).success) {
-    const start = z.number().safeParse(view.get('startMs'))
-    const end = z.number().safeParse(view.get('endMs'))
-
-    if (start.success) view.set('from', clock(Math.floor(start.data / 1000)))
-
-    if (end.success) view.set('to', clock(Math.ceil(end.data / 1000)))
-  }
-
-  const talk = listShape.safeParse(view.get('talk'))
-
-  if (Array.isArray(view.get('passages')) && talk.success) view.set('talk', { ...talk.data, description: undefined })
-  const speakers = view.get('speakers')
-
-  // Only the speakers of a talk or a transcript, which have a title
-  if (Array.isArray(speakers) && z.string().safeParse(view.get('title')).success)
-    view.set(
-      'speakers',
-      speakers.map(speaker => {
-        const known = speakerShape.safeParse(speaker)
-
-        return known.success && !known.data.organization ? { ...known.data, organization: null, organizationNote: 'no company in the data' } : speaker
-      })
-    )
-
-  return Object.fromEntries(view)
-}
-
-// What an agent must do on 401. It is in the error itself, so an agent without the skill also knows to sign the user in
-const SIGN_IN_STEPS =
-  'This needs the user to sign in. If the user did not ask for this exact action, offer the sign-in in one line and wait for their agreement. Then run `login --start` with the same launcher, give the user the link and the code in one message and end your turn, so they see them; when they reply, run `login --wait` (it waits for the confirmation), then repeat this command.'
-
-const interactive = () => !jsonMode() && personAtTerminal(process.env, Boolean(process.stdin.isTTY), Boolean(process.stderr.isTTY))
-
-/** The exit code of the run, softened by `--no-fail`; the last call wins */
-function exit(code: ExitCode) {
-  state.exit = code
-  process.exitCode = softened(code, program.opts<{ fail?: boolean }>().fail === false)
-}
-
-/**
- * A ready command an agent runs to tell the project where the CLI let it down, as hog does. The agent fills in what went
- * wrong; the skill says when to send it. Not on errors of `feedback` itself.
- */
-function feedbackCommand(): string | undefined {
-  if (state.command === 'feedback') return undefined
-
-  return `${cmd()} feedback${state.command ? ` --command ${shellQuote(state.command)}` : ''} -- '${FEEDBACK_PLACEHOLDER}'`
-}
-
-/** The error as one document: on stderr in JSON mode, so stdout holds only data; as lines for a person in text mode */
-function printError(error: {
-  message: string
-  status: number
-  code?: string
-  nextStep?: string
-  findings?: Array<{ kind: string; excerpt: string; line: number }>
-  /** A failure of the CLI that the project may want to hear about: exit 1 and not the network */
-  reportable?: boolean
-}) {
-  const { message, status, code, nextStep, findings } = error
-  const feedback = error.reportable ? feedbackCommand() : undefined
-
-  state.failed = true
-
-  if (jsonMode())
-    console.error(
-      forTerminal(
-        JSON.stringify({
-          error: {
-            message,
-            status,
-            ...(code ? { code } : {}),
-            ...(nextStep ? { nextStep } : {}),
-            ...(findings ? { findings } : {}),
-            ...(feedback ? { feedback } : {}),
-          },
-        }),
-        process.stderr
-      )
-    )
-  else {
-    console.error(printable(message))
-
-    for (const found of findings ?? []) console.error(`  line ${found.line}: ${found.kind} ${found.excerpt}`)
-
-    if (nextStep) console.error(`Next: ${printable(nextStep)}`)
-  }
-}
-
-/**
- * A failure of the CLI itself, which the project may want to hear about: an exception of its own, an answer of a shape it
- * cannot read, or a service failure (5xx) without a code. Never an answer the service explains with a code or a 4xx,
- * the network, a wait or a sign-in that ended, nor a state of this machine the message already explains.
- */
-function cliFailure(e: unknown): boolean {
-  if (!(e instanceof ApiError)) return true
-
-  if (e instanceof TransportError || e instanceof DeadlineReached) return false
-
-  return e.code === undefined && e.status >= 500
-}
-
 /** Signs a person at the terminal in through the browser while the command waits */
 async function signIn() {
   const device = await personLogin()
@@ -424,88 +156,13 @@ async function signIn() {
   console.error(text.signedIn({ signedIn: true }))
 }
 
-function run<Args extends unknown[]>(fn: (...args: Args) => Promise<Result>, render?: Render<Args>) {
-  return async (...args: Args) => {
-    const attempt = async () => {
-      const result = await fn(...args)
-
-      state.results = result.results
-      state.outcome = result.exit ?? EXIT.ok
-
-      if (result.error) state.error = result.error
-      out(result, render, args)
-    }
-
-    try {
-      try {
-        await attempt()
-      } catch (e) {
-        // A person in a terminal is taken through the browser confirmation and gets the answer, instead of an error to act on.
-        // The whole command runs again: the service refuses with 401 before it changes anything
-        if (!(e instanceof ApiError && e.status === 401 && interactive())) throw e
-        await signIn()
-        await attempt()
-      }
-
-      exit(state.outcome)
-    } catch (e) {
-      state.hints.length = 0
-      const message = e instanceof Error ? e.message : 'Unknown error'
-      const status = e instanceof ApiError ? e.status : 1
-      const code = e instanceof ApiError ? e.code : undefined
-      // On 401 the CLI's own steps win: they say how to sign in from an agent, which the service cannot know. A person runs login
-      const signIn = jsonMode() ? SIGN_IN_STEPS : `sign in with ${cmd()} login, then repeat this command`
-      const nextStep = status === 401 ? signIn : e instanceof ApiError ? e.nextStep : undefined
-
-      const exitCode = exitFor(status, code)
-
-      state.error = e instanceof TransportError ? 'network' : (code ?? 'failed')
-      printError({
-        message,
-        status,
-        ...(code ? { code } : {}),
-        ...(nextStep ? { nextStep } : {}),
-        ...(e instanceof ApiError && e.findings ? { findings: e.findings } : {}),
-        reportable: exitCode === EXIT.error && cliFailure(e),
-      })
-      exit(exitCode)
-    }
-  }
-}
-
-const packageRoot = fileURLToPath(new URL('../', import.meta.url))
-
 const bundledSkill = join(packageRoot, 'skills', 'giftsofprometheus')
-
-// Installed from npm (global or a project dependency), not a one-off npx, pnpm dlx or bunx run and not a source checkout:
-// only then is there an installed version to update
-const installed = /[\\/]node_modules[\\/]/.test(packageRoot) && !/[\\/](_npx|dlx|bunx-[^\\/]*)[\\/]/.test(packageRoot)
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const updateStateSchema = z.object({ base: z.string(), checkedAt: z.number(), latest: z.string().nullable() })
 
 const historySchema = z.array(z.object({ version: z.string(), hash: z.string(), description: z.string().nullable() }))
-
-const updateCommand = /[\\/]pnpm[\\/]global[\\/]/.test(packageRoot)
-  ? 'pnpm add -g @giftsofprometheus/cli@latest'
-  : /[\\/]\.bun[\\/]install[\\/]global[\\/]/.test(packageRoot)
-    ? 'bun add -g @giftsofprometheus/cli@latest'
-    : 'npm install -g @giftsofprometheus/cli@latest'
-
-// The command a person typed, so a hint can be pasted back as is
-const detectedLauncher = /[\\/]_npx[\\/]/.test(packageRoot)
-  ? 'npx @giftsofprometheus/cli'
-  : /[\\/]bunx-[^\\/]*[\\/]/.test(packageRoot)
-    ? 'bunx @giftsofprometheus/cli'
-    : /[\\/]dlx[\\/]/.test(packageRoot)
-      ? 'pnpm dlx @giftsofprometheus/cli'
-      : 'giftsofprometheus'
-
-// --json output keeps the commands it has always named: agents follow them, and the skill says how to run the CLI
-const jsonLauncher = /[\\/]_npx[\\/]/.test(packageRoot) ? 'npx @giftsofprometheus/cli' : 'giftsofprometheus'
-
-const cmd = () => (jsonMode() ? jsonLauncher : detectedLauncher)
 
 const context = { launcher: detectedLauncher, base }
 
@@ -1495,13 +1152,6 @@ function askQueries(values: string[]) {
   return queries
 }
 
-/** Seconds as `--from`/`--to` take them: `1:30` or `1:02:03` */
-function clock(total: number) {
-  const [hours, minutes, rest] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), String(total % 60).padStart(2, '0')]
-
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`
-}
-
 /** Seconds as `90`, `1:30` or `1:02:03` */
 function seconds(value: string) {
   const parts = value.split(':')
@@ -1525,8 +1175,6 @@ const outlineShape = z.object({ transcriptSegments: z.number() }).loose()
 const talks = program.command('talks').description('Browse talks')
 
 const pageShape = z.object({ page: z.number().int().min(1), totalPages: z.number().int().min(0) })
-
-const listShape = z.record(z.string(), z.unknown())
 
 /**
  * One page per call: the JSON names the next page, null on the last, from the page and the number of pages the
@@ -2515,8 +2163,6 @@ const FEEDBACK_TEXT_MAX = 2000
 
 const FEEDBACK_COMMAND_MAX = 200
 
-const FEEDBACK_PLACEHOLDER = '<what went wrong and what you expected>'
-
 program
   .command('feedback')
   .description(
@@ -2987,12 +2633,6 @@ function tailSource(topics: string[], explicit: string[]): TailSource | null {
   return fromReading === 0 ? 'explicit' : fromReading === topics.length ? 'inferred' : 'mixed'
 }
 
-// A command the user can paste into their own terminal, where the file may be writable
-const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
-
-/** A word of the service (a slug, a recId) in a ready command: as it is when it is plain, quoted otherwise */
-const shellArg = (value: string) => (/^[A-Za-z0-9._:/@%+=,-]+$/.test(value) ? value : shellQuote(value))
-
 /**
  * Adds the user's topics to the description of the skill copy the agent loaded, so the agent reaches for it on them too.
  * Only a SKILL.md of this skill is changed; a copy that cannot be written is reported with a command for the user.
@@ -3109,84 +2749,6 @@ for (const command of runnable(program)) {
   if (examples.length) command.addHelpText('after', `\nExamples:\n${examples.map(example => `  $ giftsofprometheus ${example}`).join('\n')}`)
 }
 
-program.hook('preAction', (_, action) => {
-  state.command = commandPath(action)
-  state.output = resolveOutput(outputFlag(), process.env, Boolean(process.stdout.isTTY))
-  state.quiet = action.name() === 'doctor' || action.name() === 'skill' || action.parent?.name() === 'skill'
-})
-
-/** The output mode the arguments ask for (`--json`, `--text`, `-o`, `--output`), read without commander: the first one given */
-function outputInArgs(args: readonly string[]): OutputMode | undefined {
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] ?? ''
-
-    const value =
-      arg === '--json'
-        ? 'json'
-        : arg === '--text'
-          ? 'text'
-          : arg === '-o' || arg === '--output'
-            ? args[i + 1]
-            : arg.startsWith('--output=')
-              ? arg.slice('--output='.length)
-              : arg.startsWith('-o') && arg.length > 2
-                ? arg.slice(2)
-                : undefined
-
-    if (arg === '--') break
-    const mode = OUTPUT_MODES.find(candidate => candidate === value)
-
-    if (mode) return mode
-  }
-
-  return undefined
-}
-
-/**
- * The usage report of this run (README, «Телеметрия»): the command path, the exit code before `--no-fail` and the code of
- * the failure, the time, the names of the options given, the version, the agent and the output mode, the OS and the
- * Node.js major, the number of results of a search. Never a value, a query, a slug, a path or a message. Sent by a
- * detached process, so the command never waits for it; nothing is sent with --no-telemetry, GOP_NO_TELEMETRY or
- * DO_NOT_TRACK, or to a service without HTTPS outside localhost. Once per run, Ctrl-C included.
- */
-function reportRun() {
-  const args = process.argv.slice(2)
-
-  if (state.reported || telemetryOffBy(process.env, args)) return
-  state.reported = true
-  const target = telemetryTarget(base)
-
-  if (!target) return
-  const called = invocation(program, args)
-  // A call commander refused parsed no options: its output flag is taken from the arguments
-  const shown = state.output ?? resolveOutput(outputInArgs(args), process.env, Boolean(process.stdout.isTTY))
-
-  const report: TelemetryReport = {
-    event: 'cli_command',
-    command: state.command ?? called.command,
-    exitCode: state.exit,
-    ...(state.exit !== EXIT.ok && state.error ? { error: telemetryError(state.error) } : {}),
-    durationMs: Math.round(state.finishedMs ?? performance.now()),
-    options: called.options,
-    version,
-    agent: shown.agent,
-    output: shown.mode,
-    os: process.platform,
-    node: Number(process.versions.node.split('.')[0]),
-    ...(state.results === undefined ? {} : { results: state.results }),
-  }
-
-  sendDetached({
-    url: target.href,
-    headers: { 'Content-Type': 'application/json', 'X-Knowledge-Client': 'agent', 'User-Agent': `giftsofprometheus/${version}` },
-    body: JSON.stringify(report),
-    credentials,
-    clientFile,
-    base,
-    timeoutMs: TELEMETRY_TIMEOUT_MS,
-  })
-}
-
 /** Whether the usage report is sent, and what turned it off */
 function telemetryState() {
   const off = telemetryOffBy(process.env, process.argv.slice(2)) ?? (telemetryTarget(base) ? null : 'GIFTSOFPROMETHEUS_URL')
@@ -3194,67 +2756,4 @@ function telemetryState() {
   return { on: off === null, ...(off ? { offBy: off } : {}) }
 }
 
-// Ctrl-C ends the run at once; a wait for a person stays on the service and continues with --wait. The report starts
-// before the exit: it is a detached process, so the exit does not wait for it
-process.on('SIGINT', () => {
-  state.exit = EXIT.interrupted
-
-  releaseLocks()
-  state.finishedMs ??= performance.now()
-
-  reportRun()
-  process.exit(EXIT.interrupted)
-})
-
-program
-  .parseAsync()
-  // The daily check runs after the command, so it never delays or breaks its output. Not after an error, a person needed (3)
-  // or a wait still pending (4): the run already said what comes next
-  .then(() => {
-    state.finishedMs ??= performance.now()
-
-    return state.quiet || state.failed || state.outcome !== EXIT.ok ? undefined : updateNotice()
-  })
-  .catch(e => {
-    state.finishedMs ??= performance.now()
-    const thrown = z.object({ code: z.string(), exitCode: z.number().optional() }).safeParse(e)
-    const thrownCode = thrown.success ? thrown.data.code : ''
-
-    // Help asked for (`--help`, `help`) and the version are answers; a group called without its command is a bad call
-    if (thrownCode === 'commander.helpDisplayed' || thrownCode === 'commander.version' || (thrownCode === 'commander.help' && thrown.data?.exitCode === 0)) {
-      state.reported = true
-
-      return
-    }
-
-    if (thrownCode === 'commander.help') {
-      state.error = USAGE_CODE
-      const group = invocation(program, process.argv.slice(2)).command
-      const parent = group ? group.split(' ').reduce<Command | undefined>((at, name) => at?.commands.find(c => c.name() === name), program) : program
-      const names = (parent?.commands ?? []).map(c => c.name()).filter(name => name !== 'help')
-
-      // A person already read the usage commander printed
-      if (jsonMode())
-        printError({
-          message: `${group || 'giftsofprometheus'} needs a command: ${names.join(', ')}`,
-          status: EXIT.usage,
-          code: USAGE_CODE,
-          nextStep: `Run ${cmd()}${group ? ` ${group}` : ''} --help for the commands and their options`,
-        })
-      exit(EXIT.usage)
-
-      return
-    }
-
-    const commander = thrownCode.startsWith('commander.')
-    const usage = commander || (e instanceof ApiError && e.code === USAGE_CODE)
-
-    state.error = commander ? thrownCode.slice('commander.'.length) : e instanceof ApiError && e.code ? e.code : 'failed'
-    const message = printable(String(e.message).replace(/\s*\n\s*/g, ' ')).replace(/^error: /, '')
-
-    // A person already read commander's own message with the usage line
-    if (jsonMode() || !commander) printError({ message, status: usage ? EXIT.usage : EXIT.error, ...(usage ? { code: USAGE_CODE } : {}) })
-    exit(usage ? EXIT.usage : EXIT.error)
-  })
-  .then(reportRun)
-  .catch(() => {})
+start()

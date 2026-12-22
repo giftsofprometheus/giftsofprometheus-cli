@@ -1,9 +1,13 @@
-// How a run ends: what the usage report says of its result, and when the daily notice of an update follows it
+// How a run ends: its exit code, what the usage report says of its result, which errors ask for feedback, and when the
+// daily notice of an update follows
 import assert from 'node:assert/strict'
 import { copyFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import { Command } from 'commander'
+import { cliFailure, createRun } from '../dist/run.js'
+import { ApiError, DeadlineReached, TransportError, UsageError } from '../dist/transport.js'
 import { machine } from './support/machine.mjs'
 
 const old = fileURLToPath(new URL('./fixtures/skill-0.1.3.md', import.meta.url))
@@ -86,5 +90,73 @@ test('the notice of an update comes last on stderr, once a day, and only after a
     assert.doesNotMatch((await cli(['talks', 'get', 'one'])).stderr, /Update:/)
   } finally {
     await pc.close()
+  }
+})
+
+/** Runs one command of a program of its own, without a process around it, and gives what a run ends with */
+async function ended(command, flags = []) {
+  const program = new Command().exitOverride().option('--json').option('--no-fail').option('--raw')
+  const { state, run } = createRun(program, { signIn: async () => assert.fail('no terminal here'), updateNotice: async () => {} })
+  const errors = []
+  const { error, log } = console
+  const { exitCode } = process
+
+  program.command('work').action(run(command))
+  console.error = line => errors.push(JSON.parse(line).error)
+  console.log = () => {}
+
+  try {
+    await program.parseAsync(['--json', ...flags, 'work'], { from: 'user' })
+
+    return { state, code: process.exitCode, error: errors[0] }
+  } finally {
+    Object.assign(console, { error, log })
+    process.exitCode = exitCode
+  }
+}
+
+const fails = error => () => Promise.reject(error)
+
+test('an error asks for feedback only when the CLI or the service failed without an explanation', async () => {
+  const cases = [
+    [new TypeError('x is undefined'), true],
+    [new ApiError('HTTP 500', 500), true],
+    [new ApiError('Broken', 500, 'internal'), false],
+    [new ApiError('No talk', 404), false],
+    [new ApiError('No talk', 404, 'talk_not_found'), false],
+    [new ApiError('Cannot read the file'), false],
+    [new TransportError('Unreachable'), false],
+    [new TransportError('Bad gateway', 502), false],
+    [new DeadlineReached(), false],
+    [new UsageError('Wrong value'), false],
+  ]
+
+  for (const [error, reportable] of cases) {
+    assert.equal(cliFailure(error), reportable, error.message)
+    assert.equal((await ended(fails(error))).error.feedback !== undefined, reportable, error.message)
+  }
+})
+
+test('the exit code, the error of the report and the softened code of a run', async () => {
+  const cases = [
+    [async () => ({ data: {} }), { code: 0, exit: 0 }],
+    [async () => ({ data: {}, exit: 3 }), { code: 3, exit: 3, soft: 0 }],
+    [async () => ({ data: {}, exit: 4 }), { code: 4, exit: 4, soft: 0 }],
+    [async () => ({ data: {}, exit: 1, error: 'login_denied' }), { code: 1, exit: 1, soft: 0, error: 'login_denied' }],
+    [fails(new ApiError('Sign in', 401)), { code: 3, exit: 3, soft: 0, error: 'failed' }],
+    [fails(new ApiError('Agree', 400, 'public_consent_required')), { code: 3, exit: 3, soft: 0, error: 'public_consent_required' }],
+    [fails(new ApiError('No talk', 404, 'talk_not_found')), { code: 1, exit: 1, soft: 0, error: 'talk_not_found' }],
+    [fails(new UsageError('Wrong value')), { code: 2, exit: 2, soft: 2, error: 'invalid_usage' }],
+    [fails(new TransportError('Unreachable')), { code: 1, exit: 1, soft: 0, error: 'network' }],
+    [fails(new Error('Broken')), { code: 1, exit: 1, soft: 0, error: 'failed' }],
+  ]
+
+  for (const [command, { code, exit, soft = code, error }] of cases) {
+    const plain = await ended(command)
+
+    assert.deepEqual([plain.code, plain.state.exit, plain.state.error], [code, exit, error])
+    const softened = await ended(command, ['--no-fail'])
+
+    assert.deepEqual([softened.code, softened.state.exit], [soft, exit], 'the report keeps the real code')
   }
 })
