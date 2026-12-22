@@ -21,7 +21,7 @@ export default defineConfig({
     {
       // send/request/out/agentView are generic HTTP and JSON transport boundaries. Raw commands print opaque JSON;
       // login tokens, stored credentials, and talk IDs are parsed with Zod before business operations.
-      files: ['src/index.ts', 'src/transport.ts', 'src/run.ts', 'src/agent-view.ts'],
+      files: ['src/index.ts', 'src/transport.ts', 'src/run.ts', 'src/agent-view.ts', 'src/login.ts'],
       rules: { 'quality/no-unknown-parameters': 'off', 'quality/no-unknown-returns': 'off' },
     },
   ],
