@@ -89,7 +89,7 @@ The README is in Russian and also brings readers to the site. Keep it so:
 ## Releasing
 
 1. Compare `SERVICE_ERRORS` (`src/telemetry.ts`) with the error codes of the deployed service and add the new ones. When a contract of the service changed, the service is deployed first.
-2. Bump `version` in `package.json` and add a `CHANGELOG.md` section. Run `pnpm commands:docs` and `pnpm skill-history`: `skills/commands.json` and `skills/history.json` name the version.
+2. Bump `version` in `package.json` and add a `CHANGELOG.md` section. Run `pnpm commands:docs` and `pnpm skill-history`: `skills/commands.json` and `skills/history.json` name the version. Then run `pnpm check`, and install the tarball of `npm pack` into an empty folder and run `--version` from there: the workflow checks the code only after the tag is pushed.
 3. Commit, tag `vX.Y.Z` and push the tag. The `release` workflow runs the checks, creates a GitHub release with the package tarball attached and, when the `NPM_PUBLISH` repository variable is `true`, publishes to npm through Trusted Publishing (OIDC, no stored token; provenance is attached automatically). The trusted publisher on npmjs.com names this repository, `release.yml` and the `npm` environment.
 4. Sync the service from the tag: its `skill:sync v<version>` copies the MCP topics (`skills/topics/`) and `skills/commands.json`, and its tests check the copy. Without it MCP agents read the old guides, and a new command, option or error code of the CLI reaches the analytics without its name. Nothing to do when neither changed except for the version.
 5. Until the package is on npm, update the release URL in the README install section.
