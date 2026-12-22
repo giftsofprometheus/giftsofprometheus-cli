@@ -97,22 +97,27 @@ const routes = {
   }),
   'GET /api/knowledge/raw': { text: 'a\u009b31mb' },
   'GET /api/knowledge/talks/evil': answers.talk({ ...talk, id: 8, slug: 'ev\u009b31mil' }),
-  // Answers the text form cannot read: no transcript, no count of its segments, a slug that is no text, no total
-  'POST /api/knowledge/talks/renamed/content': answers.broken('POST /api/knowledge/talks/:key/content', {
+  // Answers the text form cannot read: no transcript; no count of its segments, which --json needs too
+  'POST /api/knowledge/talks/renamed/content': answers.broken('POST /api/knowledge/talks/:key/content', ['contentSchema'], {
     title: 'Renamed',
     speakers: [],
     chapters: [],
     segments: [],
     transcriptSegments: 5,
   }),
-  'POST /api/knowledge/talks/renamed/content?part=outline': answers.broken('POST /api/knowledge/talks/:key/content', {
-    title: 'Renamed',
-    speakers: [],
-    chapters: [],
-    segments: [],
-  }),
+  'POST /api/knowledge/talks/renamed/content?part=outline': answers.broken(
+    'POST /api/knowledge/talks/:key/content',
+    ['outlineSchema', 'outlineCount', 'transcriptTimes'],
+    {
+      title: 'Renamed',
+      speakers: [],
+      chapters: [],
+      segments: [],
+    }
+  ),
   'GET /api/knowledge/talks/renamed': answers.talk({ ...talk, id: 9, slug: 'renamed' }),
-  'GET /api/knowledge/talks?q=broken&page=1': answers.broken('GET /api/knowledge/talks', { items: [{ ...talk, slug: '\ud800' }], page: 1, totalPages: 1 }),
+  // Every schema takes this slug, half of a character: the text form fails later, when it makes a link of it
+  'GET /api/knowledge/talks?q=broken&page=1': answers.page({ items: [{ ...talk, slug: '\ud800' }] }),
 }
 
 async function harness(program) {

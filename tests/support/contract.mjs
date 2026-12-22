@@ -54,9 +54,12 @@ export function valid(route, body, readers) {
   return body
 }
 
-/** An answer of `route` that is broken on purpose: some reader must refuse it */
-export function broken(route, body) {
-  assert.notDeepEqual(faults(route, sent(body)), [], `${route}: this answer is not broken, a factory can give it`)
+/** An answer of `route` that is broken on purpose: each of `readers`, the ones the test needs to refuse it, must do so */
+export function broken(route, readers, body) {
+  for (const name of readers) {
+    assert.ok(READS[route].includes(name), `${name} does not read ${route}`)
+    assert.notDeepEqual(faults(route, sent(body), [name]), [], `${route}: ${name} takes this answer, so it is not broken for the test`)
+  }
 
   return body
 }

@@ -36,6 +36,14 @@ for (const [route, readers] of Object.entries(READS))
     assert.deepEqual([...missing].toSorted(), (NOT_IN[route] ?? []).toSorted(), 'the fields the CLI knows and the service does not send')
   })
 
+// With --from or --to the text form prints the paragraphs in place of the transcript, and `paragraphTimes` knows only their start
+test('the CLI prints the paragraphs of a range as a transcript', () => {
+  const route = 'POST /api/knowledge/talks/:key/content'
+  const { body } = samples[route]
+
+  assert.deepEqual(faults(route, { ...body, transcript: body.paragraphs }, ['contentSchema']), [])
+})
+
 test('the samples are of the routes the CLI reads, and every schema of an answer has one', () => {
   assert.deepEqual(Object.keys(samples).toSorted(), Object.keys(READS).toSorted())
   assert.deepEqual([...new Set([...Object.values(READS).flat(), ...PARTS])].toSorted(), Object.keys(schemas).toSorted())
