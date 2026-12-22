@@ -1,78 +1,31 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
+import { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import * as answers from './support/answers.mjs'
+import { machine } from './support/machine.mjs'
 
-const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
+async function harness(service) {
+  const pc = await machine(service)
 
-async function harness(handler) {
-  const requests = []
+  // PATH is empty so login never opens a real browser; text without --json, though stdout is a pipe
+  const cli = (args, { json = true, env = {} } = {}) => pc.cli([...(json ? ['--json'] : []), ...args], { PATH: '', GOP_OUTPUT: 'text', ...env })
 
-  const server = createServer(async (request, response) => {
-    let body = ''
-
-    for await (const chunk of request) body += chunk
-    requests.push({ path: request.url, method: request.method, authorization: request.headers.authorization, body: body ? JSON.parse(body) : undefined })
-    response.setHeader('Content-Type', 'application/json')
-    handler(request, response)
-  })
-
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const base = `http://127.0.0.1:${server.address().port}`
-  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-security-'))
-
-  // PATH is empty so login never opens a real browser
-  const cli = (args, { json = true, env = {}, cwd } = {}) =>
-    new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [executable, ...(json ? ['--json'] : []), ...args], {
-        env: {
-          ...process.env,
-          GIFTSOFPROMETHEUS_URL: base,
-          XDG_CONFIG_HOME: config,
-          PATH: '',
-          GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
-          GOP_NO_TELEMETRY: '1',
-          GIFTSOFPROMETHEUS_NO_BROWSER: '1',
-          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
-          GOP_OUTPUT: 'text',
-          ...env,
-        },
-        timeout: 15000,
-        cwd,
-      })
-
-      let stdout = '',
-        stderr = ''
-
-      child.stdout.on('data', chunk => (stdout += chunk))
-      child.stderr.on('data', chunk => (stderr += chunk))
-      child.on('error', reject)
-      child.on('close', code => resolve({ code, stdout, stderr }))
-    })
-
-  const close = async () => {
-    server.close()
-    await rm(config, { recursive: true, force: true })
-  }
-
-  return { requests, base, config, cli, close }
+  return { ...pc, cli }
 }
 
 test('profile update takes flags, not files, and keeps fields that were not passed', async () => {
-  const h = await harness((request, response) => {
-    if (request.method === 'GET')
-      response.end(
-        JSON.stringify({ interests: [{ topic: 'rag', level: 'high' }, { topic: 'evals', level: 'interested' }, { level: 'high' }], queryText: 'old' })
-      )
-    else response.end(JSON.stringify({ saved: true }))
+  const h = await harness({
+    // The service leaves out the slug of a deleted topic
+    'GET /api/knowledge/profile': answers.profile({
+      interests: [{ topic: 'rag', level: 'high' }, { topic: 'evals', level: 'interested' }, { level: 'high' }],
+      queryText: 'old',
+    }),
+    'PUT /api/knowledge/profile': answers.saved(),
   })
 
   try {
-    const secret = join(h.config, 'secret.json')
+    const secret = join(h.work, 'secret.json')
     await writeFile(secret, JSON.stringify({ interests: [], queryText: 'SECRET' }))
     assert.equal((await h.cli(['profile', 'update', '--file', secret])).code, 2)
     assert.equal(h.requests.length, 0, 'a file argument is rejected before any request')
@@ -91,7 +44,7 @@ test('profile update takes flags, not files, and keeps fields that were not pass
     assert.equal((await h.cli(['profile', 'update', '--interest', 'agents=urgent'])).code, 2)
     assert.equal((await h.cli(['profile', 'update', '--interest', 'agents'])).code, 2)
     assert.equal(
-      h.requests.slice(before).some(r => r.method === 'PUT'),
+      h.requests.slice(before).some(r => r.route.startsWith('PUT ')),
       false
     )
   } finally {
@@ -100,15 +53,11 @@ test('profile update takes flags, not files, and keeps fields that were not pass
 })
 
 test('logout keeps a session that belongs to another service', async () => {
-  const h = await harness((_, response) => {
-    response.statusCode = 401
-    response.end('{}')
-  })
+  const h = await harness(() => answers.serviceError(401, 'login_required'))
 
   try {
-    const file = join(h.config, 'giftsofprometheus', 'credentials.json')
-    await mkdir(join(h.config, 'giftsofprometheus'))
-    await writeFile(file, JSON.stringify({ base: 'https://giftsofprometheus.com', token: 'original' }))
+    const file = join(h.folder, 'credentials.json')
+    await h.save('credentials.json', { base: 'https://giftsofprometheus.com', token: 'original' })
     const result = await h.cli(['logout'])
     assert.equal(result.code, 1)
     assert.match(JSON.parse(result.stderr).error.message, /giftsofprometheus\.com/)
@@ -117,7 +66,7 @@ test('logout keeps a session that belongs to another service', async () => {
 
     await writeFile(file, JSON.stringify({ base: h.base, token: 'local' }))
     assert.equal((await h.cli(['logout'])).code, 0)
-    assert.equal(h.requests.at(-1).authorization, 'Bearer local')
+    assert.equal(h.requests.at(-1).headers.authorization, 'Bearer local')
     await assert.rejects(stat(file))
 
     // A damaged file may still hold a valid session: logout fails and keeps the file instead of reporting success
@@ -138,10 +87,7 @@ test('logout keeps a session that belongs to another service', async () => {
 })
 
 test('server error text is stripped of terminal control characters', async () => {
-  const h = await harness((_, response) => {
-    response.statusCode = 400
-    response.end(JSON.stringify({ error: 'bad\u001b]52;c;cHduZWQ=\u0007\u001b[31mred' }))
-  })
+  const h = await harness(() => answers.serviceError(400, undefined, { error: 'bad\u001b]52;c;cHduZWQ=\u0007\u001b[31mred' }))
 
   try {
     const result = await h.cli(['talks', 'list'], { json: false })
@@ -157,9 +103,9 @@ test('server error text is stripped of terminal control characters', async () =>
 test('login bounds the polling interval and stores the token atomically, 0600, outside a relative XDG_CONFIG_HOME', async () => {
   let interval = 0
 
-  const h = await harness((request, response) => {
-    if (request.url === '/api/auth/device/code') response.end(JSON.stringify({ user_code: 'ABCD-1234', device_code: 'dc', interval, expires_in: 30 }))
-    else response.end(JSON.stringify({ access_token: 'tok', expires_in: 60 }))
+  const h = await harness({
+    'POST /api/auth/device/code': () => ({ body: answers.deviceCode({ interval }) }),
+    'POST /api/auth/device/token': answers.deviceToken(),
   })
 
   try {
@@ -167,12 +113,12 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     const person = { json: false, env: { GOP_AGENT: '0' } }
     assert.equal((await h.cli(['login'], person)).code, 1)
     assert.equal(
-      h.requests.some(r => r.path === '/api/auth/device/token'),
+      h.requests.some(r => r.route === 'POST /api/auth/device/token'),
       false
     )
 
     interval = 1
-    const directory = join(h.config, 'giftsofprometheus')
+    const directory = h.folder
     // The first command already created the folder for the installation id; loosen it to see login tighten it
     await mkdir(directory, { recursive: true })
     await chmod(directory, 0o755)
@@ -185,51 +131,38 @@ test('login bounds the polling interval and stores the token atomically, 0600, o
     assert.deepEqual(JSON.parse(await readFile(join(directory, 'credentials.json'), 'utf8')), { base: h.base, token: 'tok' })
     assert.deepEqual((await readdir(directory)).sort(), ['client.json', 'credentials.json'])
 
-    const checkout = await mkdtemp(join(tmpdir(), 'giftsofprometheus-checkout-'))
-    const home = await mkdtemp(join(tmpdir(), 'giftsofprometheus-home-'))
-
-    try {
-      assert.equal((await h.cli(['login'], { ...person, cwd: checkout, env: { ...person.env, XDG_CONFIG_HOME: '.config', HOME: home } })).code, 0)
-      assert.deepEqual(await readdir(checkout), [], 'nothing is written under the working directory')
-      await stat(join(home, '.config', 'giftsofprometheus', 'credentials.json'))
-    } finally {
-      await rm(checkout, { recursive: true, force: true })
-      await rm(home, { recursive: true, force: true })
-    }
+    const home = join(h.home, 'another-home')
+    await mkdir(home)
+    assert.equal((await h.cli(['login'], { ...person, env: { ...person.env, XDG_CONFIG_HOME: '.config', HOME: home } })).code, 0)
+    assert.deepEqual(await readdir(h.work), [], 'nothing is written under the working directory')
+    await stat(join(home, '.config', 'giftsofprometheus', 'credentials.json'))
   } finally {
     await h.close()
   }
 })
 
 test('onboarding keeps a local draft, answers by card number and saves it only after login', async () => {
-  const h = await harness((request, response) => {
-    if (request.url === '/api/knowledge/topics') response.end(JSON.stringify({ topics: [{ slug: 'agents', title: 'Agents', section: null }] }))
-    else if (request.url === '/api/knowledge/onboarding/deck')
-      response.end(
-        JSON.stringify({
-          deck: [
-            {
-              id: 11,
-              slug: 'a',
-              title: 'A',
-              description: 'Short.\n\n- **Long** bullet',
-              speakers: [{ id: 1, name: 'Ann', slug: 'ann' }],
-              topics: [{ slug: 'agents', title: 'Agents' }],
-              event: { name: 'Conf', year: 2026 },
-              contentUrl: '/x',
-            },
-            { id: 12, slug: 'b', title: 'B' },
-            { id: 13, slug: 'c', title: 'C' },
-          ],
-        })
-      )
-    else if (request.url === '/api/knowledge/onboarding/preview')
-      response.end(JSON.stringify({ preview: [{ id: 20, slug: 'd', title: 'D', reason: 'r' }], next: null }))
-    else if (request.url === '/api/knowledge/onboarding') response.end(JSON.stringify({ saved: true }))
-    else response.end(JSON.stringify({ error: 'unexpected' }))
+  const h = await harness({
+    'GET /api/knowledge/topics': answers.topics(),
+    // Cards of a service before page links
+    'POST /api/knowledge/onboarding/deck': answers.deck(
+      answers.talk({
+        id: 11,
+        slug: 'a',
+        title: 'A',
+        description: 'Short.\n\n- **Long** bullet',
+        speakers: [{ id: 1, name: 'Ann', slug: 'ann' }],
+        event: { name: 'Conf', year: 2026 },
+        url: undefined,
+      }),
+      { id: 12, slug: 'b', title: 'B' },
+      { id: 13, slug: 'c', title: 'C' }
+    ),
+    'POST /api/knowledge/onboarding/preview': answers.preview({ id: 20, slug: 'd', title: 'D', reason: 'r' }),
+    'POST /api/knowledge/onboarding': answers.saved(),
   })
 
-  const directory = join(h.config, 'giftsofprometheus')
+  const directory = h.folder
   const draftFile = join(directory, 'onboarding.json')
 
   try {
@@ -265,7 +198,7 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
         { topic: 'rag', level: 'not_interested' },
       ],
     })
-    assert.equal(h.requests.at(-1).authorization, undefined)
+    assert.equal(h.requests.at(-1).headers.authorization, undefined)
     assert.equal((await stat(draftFile)).mode & 0o777, 0o600)
 
     const sent = h.requests.length
@@ -293,17 +226,17 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
       'an agent learns from the error how to sign the user in'
     )
     assert.equal(
-      h.requests.some(r => r.path === '/api/knowledge/onboarding'),
+      h.requests.some(r => r.route === 'POST /api/knowledge/onboarding'),
       false
     )
     await stat(draftFile)
 
-    await writeFile(join(directory, 'credentials.json'), JSON.stringify({ base: h.base, token: 'tok' }))
+    await h.save('credentials.json', { base: h.base, token: 'tok' })
     const finished = await h.cli(['onboarding', 'finish'])
     assert.equal(finished.code, 0, finished.stdout)
     // finish then reads the mailings for its offer; the save is the last request to the onboarding
-    const saved = h.requests.findLast(r => r.path === '/api/knowledge/onboarding')
-    assert.equal(saved.authorization, 'Bearer tok')
+    const saved = h.requests.findLast(r => r.route === 'POST /api/knowledge/onboarding')
+    assert.equal(saved.headers.authorization, 'Bearer tok')
     assert.equal(saved.body.draftId, started.draftId)
     assert.equal(saved.body.queryText, 'build agents')
     assert.equal(saved.body.reactions.length, 2)
@@ -314,13 +247,12 @@ test('onboarding keeps a local draft, answers by card number and saves it only a
 })
 
 test('login --start returns the link at once and --wait finishes it without printing secrets', async () => {
-  const h = await harness((request, response) => {
-    if (request.url === '/api/auth/device/code')
-      response.end(JSON.stringify({ user_code: 'ABCD-1234', device_code: 'secret-device', interval: 1, expires_in: 30 }))
-    else response.end(JSON.stringify({ access_token: 'tok', expires_in: 60 }))
+  const h = await harness({
+    'POST /api/auth/device/code': answers.deviceCode({ device_code: 'secret-device' }),
+    'POST /api/auth/device/token': answers.deviceToken(),
   })
 
-  const directory = join(h.config, 'giftsofprometheus')
+  const directory = h.folder
 
   try {
     assert.equal((await h.cli(['login', '--wait'])).code, 2, 'nothing to wait for')
@@ -331,7 +263,7 @@ test('login --start returns the link at once and --wait finishes it without prin
     assert.equal(prompt.verificationUrl, `${h.base}/device?user_code=ABCD-1234`)
     assert.doesNotMatch(started.stdout + started.stderr, /secret-device/)
     assert.equal(
-      h.requests.some(r => r.path === '/api/auth/device/token'),
+      h.requests.some(r => r.route === 'POST /api/auth/device/token'),
       false
     )
     assert.equal((await stat(join(directory, 'login.json'))).mode & 0o777, 0o600)

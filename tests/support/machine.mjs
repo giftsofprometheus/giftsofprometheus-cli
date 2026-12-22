@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { serviceError } from './answers.mjs'
 
 const executable = fileURLToPath(new URL('../../dist/index.js', import.meta.url))
 
@@ -37,11 +38,22 @@ export async function until(ready, what, child) {
 
 const quoted = word => `'${word.replaceAll("'", `'\\''`)}'`
 
+/** `answer` of a table: `'GET /api/knowledge/topics'` (with the query, if any) gives a body, or a function of the request */
+const fromTable = table => request => {
+  const given = table[request.route]
+
+  if (given === undefined) return serviceError(404, 'not_found')
+
+  return given instanceof Function ? given(request) : { body: given }
+}
+
 /**
- * `answer(request)` gives `{ status, body, headers }`, or null for a request that is never answered; a string body goes
- * out as it is. Requests are recorded without the usage reports, which are in `reports`.
+ * The service answers by a table of routes (`fromTable`) or by `answer(request)`: `{ status, body, headers }`, or null for
+ * a request that is never answered; a string body goes out as it is. The bodies come from `answers.mjs`. Requests are
+ * recorded without the usage reports, which are in `reports`. `program` is another copy of the CLI to run.
  */
-export async function machine(answer, { signedIn = false } = {}) {
+export async function machine(service, { signedIn = false, program = executable } = {}) {
+  const answer = service instanceof Function ? service : fromTable(service)
   const home = await mkdtemp(join(tmpdir(), 'gop-machine-'))
   const config = join(home, '.config')
   const folder = join(config, 'giftsofprometheus')
@@ -96,7 +108,7 @@ export async function machine(answer, { signedIn = false } = {}) {
     TERM: 'xterm',
   }
 
-  const start = (args, extra = {}) => spawn(process.execPath, [executable, ...args], { cwd: work, env: { ...env, ...extra }, timeout: 20000 })
+  const start = (args, extra = {}) => spawn(process.execPath, [program, ...args], { cwd: work, env: { ...env, ...extra }, timeout: 20000 })
 
   const ended = child =>
     new Promise((resolve, reject) => {
@@ -113,7 +125,7 @@ export async function machine(answer, { signedIn = false } = {}) {
   /** A person at a terminal: stdin and stderr are terminals; `stdout` is one too, or a file, which keeps it apart */
   const terminal = async (args, { stdout: split = false, env: extra = {} } = {}) => {
     const file = join(work, 'stdout.txt')
-    const command = [process.execPath, executable, ...args].map(quoted).join(' ')
+    const command = [process.execPath, program, ...args].map(quoted).join(' ')
     const line = split ? `${command} >${quoted(file)}` : command
     const { code, stdout } = await ended(spawn('script', ['-qec', line, '/dev/null'], { cwd: work, env: { ...env, ...extra }, timeout: 20000 }))
 
