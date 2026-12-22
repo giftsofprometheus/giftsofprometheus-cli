@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import * as answers from './support/answers.mjs'
+import { machine } from './support/machine.mjs'
 
-const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
+const recId = answers.REC_ID
 
-const talk = {
+/** A talk of a service before page links: the CLI builds them from the slug */
+const talk = answers.talk({
   id: 7,
   slug: 'agents-building-agents',
   title: 'Агенты создают агентов',
@@ -19,21 +20,24 @@ const talk = {
   topics: [{ slug: 'evals', title: 'Evals и бенчмарки' }],
   durationMs: 1814000,
   event: { name: "AI Engineer World's Fair 2026", year: 2026 },
-}
+  url: undefined,
+  contentUrl: undefined,
+})
 
-const recId = '6f1c2a40-1111-4a2b-9c3d-0123456789ab'
+/** A search that found nothing */
+const nothing = fields => answers.page({ recId, items: [], ...fields })
 
 // DEL and C1 characters: JSON.stringify keeps them, and a terminal may interpret them
 // oxlint-disable-next-line no-control-regex -- the tests assert that control characters are absent
 const control = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/
 
 const routes = {
-  'POST /api/auth/device/code': { user_code: 'ABCD-1234', device_code: 'dc', interval: 1, expires_in: 30 },
-  'POST /api/auth/device/token': { access_token: 'tok', expires_in: 2592000 },
-  'GET /api/account/me': { email: 'reader@example.com' },
-  'GET /api/knowledge/talks?page=1': { items: [{ ...talk, title: 'Агенты \u001b]52;c;x\u0007создают агентов' }], page: 1, totalPages: 3, total: 50 },
+  'POST /api/auth/device/code': answers.deviceCode(),
+  'POST /api/auth/device/token': answers.deviceToken({ expires_in: 2592000 }),
+  'GET /api/account/me': answers.account(),
+  'GET /api/knowledge/talks?page=1': answers.page({ items: [{ ...talk, title: 'Агенты \u001b]52;c;x\u0007создают агентов' }], totalPages: 3, total: 50 }),
   'GET /api/knowledge/talks/agents-building-agents': talk,
-  'POST /api/knowledge/talks/agents-building-agents/content': {
+  'POST /api/knowledge/talks/agents-building-agents/content': answers.content({
     id: 7,
     title: 'Agents Building Agents',
     speakers: talk.speakers,
@@ -45,122 +49,77 @@ const routes = {
       { startMs: 60000, text: 'So today we will see.' },
       { startMs: 120000, text: 'An agent is an LLM in a loop.' },
     ],
-  },
-  'POST /api/knowledge/events': { accepted: 1 },
-  'GET /api/knowledge/talks': { items: [], page: 1, totalPages: 1, total: 0 },
-  'GET /api/knowledge/talks?q=-foo&page=1': { recId, items: [talk], page: 1, totalPages: 2, total: 30 },
-  'GET /api/knowledge/talks?q=lenny&page=1': {
-    recId,
-    items: [],
-    page: 1,
-    totalPages: 1,
-    total: 0,
-    matches: {
-      organizers: [{ slug: 'lennys-podcast', name: "Lenny's Podcast", talks: 7, url: 'https://giftsofprometheus.com/organizers/lennys-podcast' }],
-      events: [
-        {
-          slug: 'lenny-live-2027',
-          name: 'Lenny Live 2027',
-          talks: 0,
-          url: 'https://giftsofprometheus.com/events/lenny-live-2027',
-          date: '2027-03-12T09:00:00.000Z',
-          event: null,
-        },
-      ],
-      speakers: [{ slug: 'lenny-rachitsky', name: 'Lenny Rachitsky', talks: 1, url: 'https://giftsofprometheus.com/speakers/lenny-rachitsky' }],
-      topics: [],
-    },
-  },
-  'GET /api/knowledge/talks?q=flaky%20retry%20budget%20llm%20evals%20pipeline&page=1': {
-    recId,
-    items: [],
-    page: 1,
-    totalPages: 1,
-    total: 0,
+  }),
+  'POST /api/knowledge/events': answers.recorded(),
+  // `doctor` asks it whether the service is there
+  'GET /api/knowledge/talks': answers.page({ items: [] }),
+  'GET /api/knowledge/talks?q=-foo&page=1': answers.page({ recId, items: [talk], totalPages: 2, total: 30 }),
+  'GET /api/knowledge/talks?q=lenny&page=1': nothing({
+    matches: answers.matches({
+      organizers: [answers.entity('organizers', { slug: 'lennys-podcast', name: "Lenny's Podcast", talks: 7 })],
+      events: [answers.entity('events', { slug: 'lenny-live-2027', name: 'Lenny Live 2027', talks: 0, date: '2027-03-12T09:00:00.000Z' })],
+      speakers: [answers.entity('speakers', { slug: 'lenny-rachitsky', name: 'Lenny Rachitsky' })],
+    }),
+  }),
+  'GET /api/knowledge/talks?q=flaky%20retry%20budget%20llm%20evals%20pipeline&page=1': nothing({
     queryWords: 6,
     weak: true,
     alternatives: [
       { q: 'flaky evals', total: 7 },
       { q: 'retry budget llm', total: 6 },
     ],
-  },
+  }),
   // A typo of one word; and an older service (no `queryWords`) that answers page 2 of an empty search with page 1
-  'GET /api/knowledge/talks?q=lenyy&page=1': { recId, items: [], page: 1, totalPages: 1, total: 0, queryWords: 1, weak: true },
-  'GET /api/knowledge/talks?q=lenyy%20podcast&page=2': { recId, items: [], page: 1, totalPages: 1, total: 0 },
+  'GET /api/knowledge/talks?q=lenyy&page=1': nothing({ queryWords: 1, weak: true }),
+  'GET /api/knowledge/talks?q=lenyy%20podcast&page=2': nothing(),
   // A few talks of 3 words, no shorter query: they may already answer
-  'GET /api/knowledge/talks?q=prompt%20cache%20warmup&page=1': { recId, items: [talk], page: 1, totalPages: 1, total: 1, queryWords: 3, weak: true },
+  'GET /api/knowledge/talks?q=prompt%20cache%20warmup&page=1': answers.page({ recId, items: [talk], queryWords: 3, weak: true }),
   // The service counts «llms» and «llm» once: 2 words and no talks is weak, 2 words with 2 talks is not
-  'GET /api/knowledge/talks?q=llms%20llm%20routing&page=1': { recId, items: [talk, talk], page: 1, totalPages: 1, total: 2, queryWords: 2 },
-  'GET /api/knowledge/talks?page=2&organizer=lennys-podcast': { items: [talk], page: 2, totalPages: 3, total: 50 },
-  'GET /api/knowledge/favorites?page=1&limit=1': { items: [talk], page: 1, totalPages: 2, total: 2 },
-  'GET /api/knowledge/feed': { recId, items: [{ ...talk, reason: 'Похоже на ваши интересы' }] },
-  'GET /api/knowledge/profile': {
+  'GET /api/knowledge/talks?q=llms%20llm%20routing&page=1': answers.page({ recId, items: [talk, talk], queryWords: 2 }),
+  'GET /api/knowledge/talks?page=2&organizer=lennys-podcast': answers.page({ items: [talk], page: 2, totalPages: 3, total: 50 }),
+  'GET /api/knowledge/favorites?page=1&limit=1': answers.page({ items: [talk], totalPages: 2, total: 2 }),
+  'GET /api/knowledge/feed': answers.feed({ items: [{ ...talk, reason: 'Похоже на ваши интересы' }] }),
+  'GET /api/knowledge/profile': answers.profile({
     interests: [{ topic: 'evals', level: 'high' }],
     inferredInterests: [
-      { topic: 'rag', score: 1, basis: { talks: 3, episodes: 0 } },
-      { topic: 'voice', score: 0.6, basis: { talks: 0, episodes: 2 } },
+      answers.inferred({ topic: 'rag', basis: { talks: 3, episodes: 0 } }),
+      answers.inferred({ topic: 'voice', score: 0.6, basis: { talks: 0, episodes: 2 } }),
     ],
-    queryText: '',
     topics: [
-      { slug: 'evals', title: 'Evals и бенчмарки', section: 'quality' },
-      { slug: 'rag', title: 'RAG, поиск и эмбеддинги', section: 'data' },
-      { slug: 'voice', title: 'Голосовые агенты', section: 'interfaces' },
+      answers.topic({ slug: 'evals', title: 'Evals и бенчмарки', section: 'quality' }),
+      answers.topic({ slug: 'rag', title: 'RAG, поиск и эмбеддинги', section: 'data' }),
+      answers.topic({ slug: 'voice', title: 'Голосовые агенты', section: 'interfaces' }),
     ],
-    needsOnboarding: false,
-  },
+  }),
   'GET /api/knowledge/raw': { text: 'a\u009b31mb' },
   'GET /api/knowledge/talks/evil': { ...talk, id: 8, slug: 'ev\u009b31mil' },
+  // Answers the text form cannot read: no transcript, no count of its segments, a slug that is no text, no total
   'POST /api/knowledge/talks/renamed/content': { title: 'Renamed', speakers: [], chapters: [], segments: [], transcriptSegments: 5 },
   'POST /api/knowledge/talks/renamed/content?part=outline': { title: 'Renamed', speakers: [], chapters: [], segments: [] },
   'GET /api/knowledge/talks/renamed': { ...talk, id: 9, slug: 'renamed' },
   'GET /api/knowledge/talks?q=broken&page=1': { items: [{ ...talk, slug: '\ud800' }], page: 1, totalPages: 1 },
 }
 
-async function harness(program = executable) {
-  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-human-'))
+async function harness(program) {
+  const pc = await machine(
+    // This service is one before paragraphs: it ignores the request for them
+    ({ route }) => {
+      const body = routes[route.replace(/[?&]paragraphs=1$/, '')]
 
-  const server = createServer((request, response) => {
-    // These routes are of a service before paragraphs, which ignores the request for them
-    const body = routes[`${request.method} ${request.url?.replace(/[?&]paragraphs=1$/, '')}`]
-    response.statusCode = body ? 200 : 404
-    response.setHeader('Content-Type', 'application/json')
-    response.end(JSON.stringify(body ?? { error: 'not found' }))
-  })
-
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const base = `http://127.0.0.1:${server.address().port}`
+      return body ? { body } : answers.serviceError(404, 'not_found')
+    },
+    { program }
+  )
 
   // The same search runs in JSON and in text on purpose: without the history of recent searches, so it is no repeat
-  const cli = async (args, { keepSearches = false } = {}) => {
-    if (!keepSearches) await rm(join(config, 'giftsofprometheus', 'searches.json'), { force: true })
+  const cli = async args => {
+    await rm(join(pc.folder, 'searches.json'), { force: true })
 
-    return new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [program, ...args], {
-        env: {
-          ...process.env,
-          GIFTSOFPROMETHEUS_URL: base,
-          XDG_CONFIG_HOME: config,
-          GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
-          GOP_NO_TELEMETRY: '1',
-          GIFTSOFPROMETHEUS_NO_BROWSER: '1',
-          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
-          GOP_OUTPUT: 'text',
-          // A person runs these, also when the tests run under an agent
-          GOP_AGENT: '0',
-        },
-        timeout: 10000,
-      })
-
-      let stdout = ''
-      let stderr = ''
-      child.stdout.on('data', chunk => (stdout += chunk))
-      child.stderr.on('data', chunk => (stderr += chunk))
-      child.on('error', reject)
-      child.on('close', code => resolve({ code, stdout, stderr }))
-    })
+    // Text without --json: in a pipe the CLI would print JSON
+    return pc.cli(args, { GOP_OUTPUT: 'text' })
   }
 
-  return { cli, close: () => new Promise(resolve => server.close(resolve)) }
+  return { cli, close: pc.close }
 }
 
 test('without --json commands print text for a person; with --json the same commands print JSON', async () => {

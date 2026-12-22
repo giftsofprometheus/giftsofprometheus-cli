@@ -1,84 +1,47 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import * as answers from './support/answers.mjs'
+import { machine } from './support/machine.mjs'
 
-const executable = fileURLToPath(new URL('../dist/index.js', import.meta.url))
+/** A run in JSON: its exit code and its one document, the data or the error */
+const json = pc => async args => {
+  const { code, stdout, stderr } = await pc.cli(['--json', ...args])
+
+  // An error goes to stderr as one document, and stdout stays empty
+  return { code, data: JSON.parse(stdout || stderr.trim().split('\n').at(-1)) }
+}
 
 test('CLI validates credentials and business responses while preserving raw JSON output', async () => {
-  const requests = []
-
-  const server = createServer((request, response) => {
-    requests.push({
-      path: request.url,
-      method: request.method,
-      authorization: request.headers.authorization,
-      agent: request.headers['user-agent'],
-      client: request.headers['x-client-id'],
-    })
-    response.setHeader('Content-Type', 'application/json')
-
-    if (request.url === '/api/knowledge/talks/good') response.end(JSON.stringify({ id: 1, slug: 'good', title: 'Keep this field' }))
-    else if (request.url === '/api/knowledge/talks/bad') response.end(JSON.stringify({ title: 'Missing ID and slug' }))
-    else if (request.url === '/api/auth/device/code') response.end(JSON.stringify({ user_code: 123 }))
-    else response.end(JSON.stringify({ items: [], page: 2 }))
+  const pc = await machine({
+    'GET /api/knowledge/talks?page=2': answers.page({ items: [], page: 2 }),
+    'GET /api/account/me': answers.account(),
+    'GET /api/knowledge/talks/good': answers.talk({ slug: 'good', title: 'Keep this field' }),
+    // Answers the CLI refuses: a talk without its id and slug, a code that is no text
+    'GET /api/knowledge/talks/bad': { title: 'Missing ID and slug' },
+    'POST /api/auth/device/code': { user_code: 123 },
   })
 
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-
-  const base = `http://127.0.0.1:${address.port}`
-  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-quality-'))
-
-  const cli = args =>
-    new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [executable, '--json', ...args], {
-        env: {
-          ...process.env,
-          GIFTSOFPROMETHEUS_URL: base,
-          XDG_CONFIG_HOME: config,
-          GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
-          GOP_NO_TELEMETRY: '1',
-          GIFTSOFPROMETHEUS_NO_BROWSER: '1',
-          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
-          GOP_OUTPUT: 'text',
-          // A person runs these, also when the tests run under an agent
-          GOP_AGENT: '0',
-        },
-        timeout: 5000,
-      })
-
-      let output = ''
-      let failure = ''
-      child.stdout.on('data', chunk => (output += chunk))
-      // In JSON mode an error goes to stderr as one document, and stdout stays empty
-      child.stderr.on('data', chunk => (failure += chunk))
-      child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
-    })
+  const { requests } = pc
+  const cli = json(pc)
 
   try {
-    await mkdir(join(config, 'giftsofprometheus'))
-    await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 7 }))
+    await pc.save('credentials.json', { base: pc.base, token: 7 })
     const list = await cli(['talks', 'list', '--page', '2'])
     assert.equal(list.code, 0)
-    assert.match(requests.at(-1).agent, /^giftsofprometheus\/\d/, 'the service names CLI devices by this prefix')
+    assert.match(requests.at(-1).headers['user-agent'], /^giftsofprometheus\/\d/, 'the service names CLI devices by this prefix')
     assert.equal(list.data.page, 2)
-    assert.equal(requests.at(-1).path, '/api/knowledge/talks?page=2')
+    assert.equal(requests.at(-1).route, 'GET /api/knowledge/talks?page=2')
     const raw = await cli(['request', '/api/account/me'])
     assert.equal(raw.code, 0)
-    const { id: client } = JSON.parse(await readFile(join(config, 'giftsofprometheus', 'client.json'), 'utf8'))
+    const { id: client } = await pc.saved('client.json')
     assert.match(client, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     assert.deepEqual(
-      requests.slice(-2).map(request => request.client),
+      requests.slice(-2).map(request => request.headers['x-client-id']),
       [client, client],
       'every request names the same installation'
     )
-    assert.equal(requests.at(-1).authorization, undefined)
+    assert.equal(requests.at(-1).headers.authorization, undefined)
     const sent = requests.length
 
     for (const path of ['/api/users', '/api/knowledge/../users', '/api/knowledge/%2e%2e/graphql', 'http://example.com/api/knowledge/talks']) {
@@ -93,90 +56,62 @@ test('CLI validates credentials and business responses while preserving raw JSON
       'a relative path says what to pass'
     )
     assert.equal(requests.length, sent, 'paths outside the public API are rejected before any request')
+    assert.deepEqual(pc.reports, [], 'nor in a usage report')
     assert.equal((await cli(['talks', 'get', 'good'])).data.title, 'Keep this field')
     assert.equal((await cli(['favorites', 'add', 'bad'])).code, 1)
-    assert.equal(
-      requests.some(request => request.method === 'POST' && request.path === '/api/knowledge/events'),
-      false
-    )
+    assert.equal(pc.routes().includes('POST /api/knowledge/events'), false)
     assert.equal((await cli(['login'])).code, 1)
     assert.equal(
-      requests.some(request => request.path === '/api/auth/device/token'),
+      pc.routes().some(route => route.endsWith(' /api/auth/device/token')),
       false
     )
   } finally {
-    server.close()
-    await rm(config, { recursive: true, force: true })
+    await pc.close()
   }
 })
 
 test('ask and catalog search send the saved session and validate options before requests', async () => {
-  const requests = []
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 
-  const server = createServer((request, response) => {
-    requests.push({ path: request.url, method: request.method, authorization: request.headers.authorization, agent: request.headers['user-agent'] })
-    response.setHeader('Content-Type', 'application/json')
+  const pc = await machine(({ route, headers }) => {
+    if (route.startsWith('GET /api/knowledge/talks?')) return { body: answers.page({ recId: answers.REC_ID, items: [] }) }
 
-    if (request.url.startsWith('/api/knowledge/passages') && !request.headers.authorization) {
-      response.statusCode = 401
-      response.end(JSON.stringify({ error: 'Требуется вход' }))
-    } else response.end(JSON.stringify({ recId: 'result', items: [] }))
+    // Only the search of passages asks for a sign-in: any other address is not found
+    if (!route.startsWith('GET /api/knowledge/passages?')) return answers.serviceError(404, 'not_found')
+
+    return headers.authorization ? { body: answers.passages({ items: [] }) } : answers.serviceError(401, 'login_required')
   })
 
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const base = `http://127.0.0.1:${server.address().port}`
-  const config = await mkdtemp(join(tmpdir(), 'giftsofprometheus-ask-'))
-
-  const cli = args =>
-    new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [executable, '--json', ...args], {
-        env: {
-          ...process.env,
-          GIFTSOFPROMETHEUS_URL: base,
-          XDG_CONFIG_HOME: config,
-          GIFTSOFPROMETHEUS_NO_UPDATE_CHECK: '1',
-          GOP_NO_TELEMETRY: '1',
-          GIFTSOFPROMETHEUS_NO_BROWSER: '1',
-          // Tests read text unless they pass --json: under an agent or in a pipe the CLI would print JSON
-          GOP_OUTPUT: 'text',
-          // A person runs these, also when the tests run under an agent
-          GOP_AGENT: '0',
-        },
-        timeout: 5000,
-      })
-
-      let output = ''
-      let failure = ''
-      child.stdout.on('data', chunk => (output += chunk))
-      // In JSON mode an error goes to stderr as one document, and stdout stays empty
-      child.stderr.on('data', chunk => (failure += chunk))
-      child.on('error', reject)
-      child.on('close', code => resolve({ code, data: JSON.parse(output || failure.trim().split('\n').at(-1)) }))
-    })
+  const { requests } = pc
+  const cli = json(pc)
 
   try {
     const unauthenticated = await cli(['ask', 'a'])
     assert.equal(unauthenticated.data.error.status, 401)
     assert.match(unauthenticated.data.error.nextStep, /login --start/)
+    assert.deepEqual(pc.routes(), ['GET /api/knowledge/passages?q=a'])
+    assert.equal(requests.at(-1).headers.authorization, undefined)
     await cli(['talks', 'search', 'a'])
-    assert.equal(requests.at(-1).authorization, undefined)
-    await mkdir(join(config, 'giftsofprometheus'), { recursive: true })
-    await writeFile(join(config, 'giftsofprometheus', 'credentials.json'), JSON.stringify({ base, token: 'secret' }), { mode: 0o600 })
+    assert.equal(requests.at(-1).headers.authorization, undefined)
+    await pc.save('credentials.json', { base: pc.base, token: 'secret' })
     const result = await cli(['ask', 'a', '--q', 'b', '--q', 'c', '--limit', '5', '--per-talk', '1'])
     assert.equal(result.code, 0)
     // The hint of an empty search is also in the JSON, for an agent that drops stderr
     assert.deepEqual(Object.keys(result.data), ['next', 'recId', 'items'])
     assert.deepEqual(result.data.items, [])
     assert.match(result.data.next[0], /^no transcript passage matches/)
-    assert.deepEqual(requests.at(-1), {
-      path: '/api/knowledge/passages?q=a&q=b&q=c&limit=5&perTalk=1',
-      method: 'GET',
-      authorization: 'Bearer secret',
-      agent: `giftsofprometheus/${version}`,
-    })
+    const { route, headers, body } = requests.at(-1)
+    assert.deepEqual(
+      { route, body, authorization: headers.authorization, agent: headers['user-agent'] },
+      {
+        route: 'GET /api/knowledge/passages?q=a&q=b&q=c&limit=5&perTalk=1',
+        body: undefined,
+        authorization: 'Bearer secret',
+        agent: `giftsofprometheus/${version}`,
+      }
+    )
     await cli(['talks', 'search', 'a'])
-    assert.equal(requests.at(-1).authorization, 'Bearer secret')
+    assert.equal(requests.at(-1).headers.authorization, 'Bearer secret')
     const count = requests.length
 
     for (const args of [
@@ -186,8 +121,8 @@ test('ask and catalog search send the saved session and validate options before 
     ])
       assert.equal((await cli(args)).code, 2)
     assert.equal(requests.length, count)
+    assert.deepEqual(pc.reports, [])
   } finally {
-    server.close()
-    await rm(config, { recursive: true, force: true })
+    await pc.close()
   }
 })
