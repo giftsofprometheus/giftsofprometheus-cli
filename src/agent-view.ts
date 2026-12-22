@@ -38,7 +38,7 @@ export function agentView(value: unknown): unknown {
   }
 
   // A chapter, a paragraph or a passage gives its times as `--from`/`--to` take them, next to `startMs`/`endMs` in
-  // milliseconds: agents passed the milliseconds as seconds and read past the end of the talk
+  // milliseconds, which those options would take for seconds
   if (z.string().safeParse(view.get('title') ?? view.get('text')).success) {
     const start = z.number().safeParse(view.get('startMs'))
     const end = z.number().safeParse(view.get('endMs'))
