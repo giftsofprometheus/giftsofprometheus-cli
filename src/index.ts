@@ -55,7 +55,7 @@ program
   .addOption(new Option('-o, --output <mode>', 'output mode').choices(OUTPUT_MODES).env('GOP_OUTPUT'))
   .option('--no-fail', 'exit 0 instead of 1, 3 or 4, for CI; the error is printed as usual')
   .option('--raw', "print the service's answer as it came, without the CLI's processing; a result the CLI builds itself prints as JSON")
-  .option(NO_TELEMETRY_FLAG, 'send no usage report of this run; GOP_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turn it off for every run')
+  .option(NO_TELEMETRY_FLAG, 'send no usage report and no chat number in this run; GOP_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turn both off for every run')
 
 registerAccount(program, { ...ctx, login })
 

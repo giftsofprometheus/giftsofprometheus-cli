@@ -60,12 +60,15 @@ export async function machine(service, { signedIn = false, program = executable 
   const work = join(home, 'work')
   const requests = []
   const reports = []
+  const traffic = []
 
   const server = createServer((request, response) => {
     let text = ''
     request.on('data', chunk => (text += chunk))
     request.on('end', async () => {
       const seen = { route: `${request.method} ${request.url}`, headers: request.headers, body: text ? JSON.parse(text) : undefined, at: Date.now() }
+
+      traffic.push({ route: seen.route, headers: request.rawHeaders, text })
 
       if (request.url === '/api/knowledge/telemetry') {
         reports.push(seen.body)
@@ -139,6 +142,8 @@ export async function machine(service, { signedIn = false, program = executable 
     home,
     requests,
     reports,
+    /** Everything the machine sent, usage reports included, as it came: a check that something never leaves reads this */
+    traffic,
     start,
     ended,
     cli,
