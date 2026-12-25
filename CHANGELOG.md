@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Requests to `/api/knowledge/` made under an agent carry `X-Conversation-Id`, the number of the agent's chat, so the service can tell which searches belong together. It is a part of a SHA-256 of the session id the agent sets (`CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`), computed on this machine: the id itself is never sent. `GOP_NO_TELEMETRY=1`, `DO_NOT_TRACK=1` and `--no-telemetry` turn it off together with the usage report. A run without such a variable sends no number.
+
 ## 0.18.1
 
 - Internal restructuring. Commands, output, exit codes and requests are the same as in 0.18.0.
