@@ -2,6 +2,7 @@
 
 import { z } from 'zod'
 import { recordedList } from './contracts.js'
+import { conversationHeader } from './conversation.js'
 import { installationId as createdInstallationId } from './installation.js'
 import { version } from './package.js'
 import { skillTailHeader } from './skill-install.js'
@@ -27,7 +28,7 @@ function installationId(): Promise<string | null> {
 }
 
 /** How this client names itself. Its parts are read from disk by the first request of a run, never by a run without one */
-async function clientHeaders() {
+async function clientHeaders(path: string) {
   const installation = await installationId()
   const tail = await skillTailHeader()
 
@@ -36,6 +37,7 @@ async function clientHeaders() {
     'User-Agent': `giftsofprometheus/${version}`,
     ...(installation ? { 'X-Client-Id': installation } : {}),
     ...(tail ? { 'X-Skill-Tail': tail } : {}),
+    ...conversationHeader(path, process.env, process.argv.slice(2)),
   }
 }
 
@@ -57,7 +59,14 @@ function rememberGuestList(recId: string) {
 export function createRequest({ hint, cmd }: { hint: Hint; cmd: () => string }): ServiceRequest {
   return async (path, method = 'GET', body, authenticated = true, limits = {}) => {
     const credential = authenticated ? await stored() : null
-    const { data, unread } = await send(path, { method, body, ...(credential ? { token: credential.token } : {}), clientHeaders, ...limits })
+
+    const { data, unread } = await send(path, {
+      method,
+      body,
+      ...(credential ? { token: credential.token } : {}),
+      clientHeaders: () => clientHeaders(path),
+      ...limits,
+    })
 
     if (unread) hint(`Inbox: ${unread} unread message${unread === 1 ? '' : 's'} from the Gifts of Prometheus project for the user: ${cmd()} inbox`)
     const list = credential === null ? recordedList.safeParse(data) : null
