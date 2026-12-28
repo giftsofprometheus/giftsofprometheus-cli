@@ -36,11 +36,14 @@
             }
           ],
           "durationMs": 1000,
+          "recordedAt": "2026-11-11",
           "url": "https://site.test/talks/a-talk",
           "contentUrl": "/api/knowledge/talks/a-talk/content",
           "event": {
             "name": "Conference",
-            "year": 2026
+            "year": 2026,
+            "startsAt": "2026-11-10",
+            "endsAt": "2026-11-12"
           }
         }
       ],
@@ -131,11 +134,14 @@
         }
       ],
       "durationMs": 1000,
+      "recordedAt": "2026-11-11",
       "url": "https://site.test/talks/a-talk",
       "contentUrl": "/api/knowledge/talks/a-talk/content",
       "event": {
         "name": "Conference",
-        "year": 2026
+        "year": 2026,
+        "startsAt": "2026-11-10",
+        "endsAt": "2026-11-12"
       }
     }
   },
@@ -170,11 +176,14 @@
             }
           ],
           "durationMs": 1000,
+          "recordedAt": "2026-11-11",
           "url": "https://site.test/talks/a-talk",
           "contentUrl": "/api/knowledge/talks/a-talk/content",
           "event": {
             "name": "Conference",
-            "year": 2026
+            "year": 2026,
+            "startsAt": "2026-11-10",
+            "endsAt": "2026-11-12"
           },
           "reason": "Reason"
         }
@@ -274,11 +283,14 @@
               }
             ],
             "durationMs": 1000,
+            "recordedAt": "2026-11-11",
             "url": "https://site.test/talks/a-talk",
             "contentUrl": "/api/knowledge/talks/a-talk/content",
             "event": {
               "name": "Conference",
-              "year": 2026
+              "year": 2026,
+              "startsAt": "2026-11-10",
+              "endsAt": "2026-11-12"
             }
           },
           "passages": [
@@ -338,11 +350,14 @@
             }
           ],
           "durationMs": 1000,
+          "recordedAt": "2026-11-11",
           "url": "https://site.test/talks/a-talk",
           "contentUrl": "/api/knowledge/talks/a-talk/content",
           "event": {
             "name": "Conference",
-            "year": 2026
+            "year": 2026,
+            "startsAt": "2026-11-10",
+            "endsAt": "2026-11-12"
           },
           "reason": "Reason",
           "bookmarked": false,
@@ -381,11 +396,14 @@
             }
           ],
           "durationMs": 1000,
+          "recordedAt": "2026-11-11",
           "url": "https://site.test/talks/a-talk",
           "contentUrl": "/api/knowledge/talks/a-talk/content",
           "event": {
             "name": "Conference",
-            "year": 2026
+            "year": 2026,
+            "startsAt": "2026-11-10",
+            "endsAt": "2026-11-12"
           }
         }
       ],
@@ -454,11 +472,14 @@
             }
           ],
           "durationMs": 1000,
+          "recordedAt": "2026-11-11",
           "url": "https://site.test/talks/a-talk",
           "contentUrl": "/api/knowledge/talks/a-talk/content",
           "event": {
             "name": "Conference",
-            "year": 2026
+            "year": 2026,
+            "startsAt": "2026-11-10",
+            "endsAt": "2026-11-12"
           }
         }
       ]
@@ -494,11 +515,14 @@
             }
           ],
           "durationMs": 1000,
+          "recordedAt": "2026-11-11",
           "url": "https://site.test/talks/a-talk",
           "contentUrl": "/api/knowledge/talks/a-talk/content",
           "event": {
             "name": "Conference",
-            "year": 2026
+            "year": 2026,
+            "startsAt": "2026-11-10",
+            "endsAt": "2026-11-12"
           },
           "reason": "Reason"
         }
