@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
 - `ask` also finds talks where only a slide shows the subject. Such an item has an empty `passages` and a `slides` list: the text recognized on the screen, with `kind` (`slide` or `demo`), `title`, the time, the `url` of the moment and the picture, `imageUrl`. The passages of the speech are the same as before; each gets `slide`, the title and the picture (`imageUrl`) of what was on the screen while it was spoken.
 - `talks content --slides` adds the slides of the talk to the transcript, or of the stretch with `--from`/`--to`; with `--outline` it gives their number, `slideCount`. The text form prints each slide where it appears, under its own label.
