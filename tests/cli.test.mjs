@@ -89,7 +89,7 @@ test('ask and catalog search send the saved session and validate options before 
     const unauthenticated = await cli(['ask', 'a'])
     assert.equal(unauthenticated.data.error.status, 401)
     assert.match(unauthenticated.data.error.nextStep, /login --start/)
-    assert.deepEqual(pc.routes(), ['GET /api/knowledge/passages?q=a'])
+    assert.deepEqual(pc.routes(), ['GET /api/knowledge/passages?q=a&slides=1'])
     assert.equal(requests.at(-1).headers.authorization, undefined)
     await cli(['talks', 'search', 'a'])
     assert.equal(requests.at(-1).headers.authorization, undefined)
@@ -104,7 +104,7 @@ test('ask and catalog search send the saved session and validate options before 
     assert.deepEqual(
       { route, body, authorization: headers.authorization, agent: headers['user-agent'] },
       {
-        route: 'GET /api/knowledge/passages?q=a&q=b&q=c&limit=5&perTalk=1',
+        route: 'GET /api/knowledge/passages?q=a&q=b&q=c&slides=1&limit=5&perTalk=1',
         body: undefined,
         authorization: 'Bearer secret',
         agent: `giftsofprometheus/${version}`,

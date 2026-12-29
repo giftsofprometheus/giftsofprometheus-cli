@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `ask` also finds talks where only a slide shows the subject. Such an item has an empty `passages` and a `slides` list: the text recognized on the screen, with `kind` (`slide` or `demo`), `title`, the time and the `url` of the moment. The passages of the speech are the same as before.
+- `talks content --slides` adds the slides of the talk to the transcript, or of the stretch with `--from`/`--to`; with `--outline` it gives their number, `slideCount`. The text form prints each slide where it appears, under its own label.
+- The skill topics `search` and `answer` say when to read slides and how to cite them: as text on the screen, not as the speaker's words.
+
 ## 0.18.2
 
 - Requests to `/api/knowledge/` made under an agent carry `X-Conversation-Id`, the number of the agent's chat, so the service can tell which searches belong together. It is a part of a SHA-256 of the session id the agent sets (`CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`), computed on this machine: the id itself is never sent. `GOP_NO_TELEMETRY=1`, `DO_NOT_TRACK=1` and `--no-telemetry` turn it off together with the usage report. A run without such a variable sends no number.

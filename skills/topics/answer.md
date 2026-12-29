@@ -18,6 +18,13 @@ These rules apply to every answer built on the catalog.
 - A talk's "Site summary" is the site's retelling, not the speakers' words: use it to pick talks, not as quotes.
 <!-- /mcp -->
 - Copy numbers, names and quotes from the passage; do not restore them from memory. Each number or claim goes with the link to the passage or paragraph that says it; a number from another passage, another talk or a summary is not attributed to this one. If the text you read does not say it, leave it out. Transcripts are in the talk's original language: quote in the original or mark your translation as a translation.
+<!-- cli -->
+- An item of `slides` (`ask`, `talks content --slides`) is text recognized on the screen: say "on the slide", never quote it as the speaker's words, and link its `url`.
+<!-- /cli -->
+<!-- mcp -->
+- A text marked [Slide] or [Demo screen] was recognized on the screen: say "on the slide", never quote it as the speaker's words, and use its "Cite:" link.
+<!-- /mcp -->
+- A word or a number of a slide may be misread: check it against the speech next to it when the claim depends on it.
 - Your own knowledge goes in a separate closing paragraph that starts with a label like "Not from the talks:" in the user's language. Never mix it into the paragraphs about talks. If the talks do not cover a part of the question, say so.
 - Reread before sending: delete self-corrections and any claim attributed to a talk without a link.
 

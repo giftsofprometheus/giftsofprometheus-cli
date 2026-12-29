@@ -40,7 +40,7 @@ const routes = {
     queryWords: 1,
   },
   'GET /api/knowledge/talks?q=%20Agents&page=1': { recId, items: [talk], page: 1, totalPages: 1, total: 1, queryWords: 1 },
-  'GET /api/knowledge/passages?q=agents': {
+  'GET /api/knowledge/passages?q=agents&slides=1': {
     recId,
     items: [
       {
@@ -49,11 +49,11 @@ const routes = {
       },
     ],
   },
-  'GET /api/knowledge/passages?q=underwater+basket+weaving': { recId, items: [] },
-  'GET /api/knowledge/passages?q=nothing+one': { recId, items: [] },
-  'GET /api/knowledge/passages?q=nothing+two': { recId, items: [] },
-  'GET /api/knowledge/passages?q=nothing+three': { recId, items: [] },
-  'GET /api/knowledge/passages?q=nothing+four': { recId, items: [] },
+  'GET /api/knowledge/passages?q=underwater+basket+weaving&slides=1': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+one&slides=1': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+two&slides=1': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+three&slides=1': { recId, items: [] },
+  'GET /api/knowledge/passages?q=nothing+four&slides=1': { recId, items: [] },
   'POST /api/knowledge/onboarding/deck': { deck: [talk, { ...older, id: 8, slug: 'older' }] },
   'POST /api/knowledge/onboarding/preview': {
     preview: [{ ...talk, id: 9, slug: 'next-talk', url: 'https://giftsofprometheus.com/talks/next-talk', reason: 'r' }],

@@ -11,7 +11,7 @@
     "talks list": ["page", "topic", "event", "organizer"],
     "talks search": ["page", "topic", "event", "organizer"],
     "talks get": [],
-    "talks content": ["rec-id", "from", "to", "outline"],
+    "talks content": ["rec-id", "from", "to", "outline", "slides"],
     "talks similar": [],
     "talks react": ["rec-id"],
     "favorites list": ["page", "limit"],

@@ -195,7 +195,13 @@ export function talkDetails(context: Context, talk: Talk) {
   return lines.join('\n')
 }
 
-/** Transcript lines with a heading where each chapter starts; an outline lists the chapters only */
+/** A slide under its label, so its text is not taken for speech */
+const slideLines = (slide: { kind: string; title: string; text: string }) => [
+  bold(`${slide.kind === 'demo' ? 'Demo screen' : 'Slide'}: ${printable(slide.title)}`),
+  ...slide.text.split('\n').map(line => printable(line)),
+]
+
+/** Transcript lines, and the slides where they appear, with a heading where each chapter starts; an outline lists the chapters only */
 export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof outlineSchema>) {
   const lines = [bold(printable(value.title))]
   const names = value.speakers.map(s => [s.name, s.jobTitle, s.organization || 'company not listed'].filter(Boolean).join(', '))
@@ -204,7 +210,7 @@ export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof
 
   if (!('transcript' in value)) {
     lines.push('', ...value.chapters.map(c => `${dim(clock(c.startMs).padStart(8))}  ${printable(c.title)}`))
-    lines.push('', dim(`${value.transcriptSegments} transcript segments`))
+    lines.push('', dim(`${value.transcriptSegments} transcript segments${value.slideCount === undefined ? '' : `, ${value.slideCount} slides with text`}`))
 
     return lines.join('\n')
   }
@@ -212,13 +218,18 @@ export function transcript(value: z.infer<typeof contentSchema> | z.infer<typeof
   const chapters = [...value.chapters].sort((a, b) => a.startMs - b.startMs)
   let next = 0
 
-  for (const segment of value.transcript) {
+  const moments = [
+    ...value.transcript.map(segment => ({ startMs: segment.startMs, shown: [printable(segment.text)] })),
+    ...(value.slides ?? []).map(slide => ({ startMs: slide.startMs, shown: slideLines(slide) })),
+  ].sort((a, b) => a.startMs - b.startMs)
+
+  for (const { startMs, shown } of moments) {
     let heading: (typeof chapters)[number] | undefined
 
-    while (next < chapters.length && (chapters[next]?.startMs ?? Infinity) <= segment.startMs) heading = chapters[next++]
+    while (next < chapters.length && (chapters[next]?.startMs ?? Infinity) <= startMs) heading = chapters[next++]
 
     if (heading) lines.push('', bold(`## ${printable(heading.title)}`))
-    lines.push(`${dim(`[${clock(segment.startMs)}]`)} ${printable(segment.text)}`)
+    lines.push(`${dim(`[${clock(startMs)}]`)} ${shown.join('\n    ')}`)
   }
 
   if (!value.transcript.length) lines.push('', 'No transcript segments in this range.')
@@ -240,6 +251,11 @@ export function passages(context: Context, value: z.infer<typeof passagesSchema>
         lines.push('', `   ${dim(`[${clock(passage.startMs)}]${passage.chapter ? ` ${printable(passage.chapter)}` : ''}`)}`)
         lines.push(`   ${printable(passage.text)}`)
         lines.push(`   ${dim(printable(passage.url))}`)
+      }
+
+      for (const slide of item.slides ?? []) {
+        lines.push('', `   ${dim(`[${clock(slide.startMs)}]`)} ${slideLines(slide).join('\n   ')}`)
+        lines.push(`   ${dim(printable(slide.url))}`)
       }
 
       return lines.join('\n')

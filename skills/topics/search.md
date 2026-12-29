@@ -18,6 +18,7 @@ Reading never needs the user's confirmation: search, open talks and transcripts 
 ## Which search
 
 - For questions about what speakers say, search passages. It takes at most three wordings in total: the main query and up to two more, for example English, Chinese and the user's language. Each wording is a short search phrase of 200 characters at most, not the user's whole message. English matches best.
+- Passage search also returns talks where only a slide shows the subject. Their text is what was on the screen, not what was said (topic `answer`).
 - For names, titles, topics and conferences, search talks. It takes 1–3 keywords of a topic, a technology or a name, not a description of the user's task: a talk must have every word of the query. A task or a question goes to passage search.
 - A user without an account: talk search and talk cards work. Answer from them first, then offer in one line to connect the account for quotes from transcripts and a deeper answer.
 
@@ -54,6 +55,12 @@ The first page of talk search also lists organizers (a podcast, a channel, a con
 <!-- /cli -->
 <!-- mcp -->
 - Read the outline first (`part=outline`): the chapters with their times. Then read the stretch you need (`part=range` with `from` and `to`, at most 10 minutes per call) instead of the whole transcript.
+<!-- /mcp -->
+<!-- cli -->
+- `talks content` with `--slides` adds `slides`: the text recognized on the screen, each with the time it appears and its `url`; with `--outline` it gives only `slideCount`. Take it when numbers, code, tables or names of tools matter: slides often hold what the speaker does not say. Many talks have no slides.
+<!-- /cli -->
+<!-- mcp -->
+- `read_transcript` with `slides=true` adds the text recognized on the slides; the outline gives their number. Take it when numbers, code, tables or names of tools matter: slides often hold what the speaker does not say. Many talks have no slides.
 <!-- /mcp -->
 - A transcript is in the talk's original language. Summarize the positions of different speakers and give links to the moments (topic `answer`).
 
