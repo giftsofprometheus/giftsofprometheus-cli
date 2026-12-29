@@ -40,7 +40,9 @@ function askQueries(values: string[]) {
 export function register(program: Command, { run, request, hint, cmd }: CommandContext) {
   program
     .command('ask')
-    .description('Find relevant passages in talk transcripts; without any, a Next: hint says not to repeat the search with new wordings')
+    .description(
+      'Find relevant passages in talk transcripts, and talks where only a slide shows it; without any, a Next: hint says not to repeat the search with new wordings'
+    )
     .argument('<query>', 'question or search formulation')
     .option('--q <query>', 'another formulation; the query and --q together are at most three, so at most two --q', collect, [])
     .option('--limit <n>', 'maximum number of talks (1-20)')
@@ -54,6 +56,8 @@ export function register(program: Command, { run, request, hint, cmd }: CommandC
           const params = new URLSearchParams()
 
           for (const value of queries) params.append('q', value)
+          // Slides come in a field of their own; a service without them ignores the parameter
+          params.set('slides', '1')
 
           if (options.limit !== undefined) params.set('limit', input(number, options.limit, '--limit is a whole number'))
 

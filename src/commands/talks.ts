@@ -30,7 +30,7 @@ import { event, resolveTalk } from '../talk-events.js'
 import { checked, keepRaw, UsageError } from '../transport.js'
 
 /** The content query: `part=outline` asks the service for the chapters without the transcript, which it does not count as a read */
-function contentQuery(recId: string | undefined, outline: boolean | undefined, paragraphs?: { from: number; to: number }) {
+function contentQuery(recId: string | undefined, { outline, slides }: { outline?: boolean; slides?: boolean }, paragraphs?: { from: number; to: number }) {
   const params = new URLSearchParams()
 
   if (recId !== undefined) params.set('recId', input(recIdOption, recId, '--rec-id is the recId UUID of a list'))
@@ -43,6 +43,8 @@ function contentQuery(recId: string | undefined, outline: boolean | undefined, p
 
     if (paragraphs.to !== Infinity) params.set('toMs', String(paragraphs.to))
   }
+
+  if (slides) params.set('slides', '1')
 
   const query = params.toString()
 
@@ -246,9 +248,10 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
     .option('--from <time>', 'keep the transcript text that starts at or after this time: seconds, m:ss or h:mm:ss, as "from" of a chapter gives it')
     .option('--to <time>', 'keep the transcript text that starts before this time')
     .option('--outline', 'speakers, chapters and the talk page without the transcript; not counted as reading the talk')
+    .option('--slides', 'also the text recognized on the slides, in "slides" with the time each appears; with --outline only their number, "slideCount"')
     .action(
       run(
-        async (id: string, options: { recId?: string; from?: string; to?: string; outline?: boolean }) => {
+        async (id: string, options: { recId?: string; from?: string; to?: string; outline?: boolean; slides?: boolean }) => {
           const from = options.from === undefined ? 0 : seconds(options.from) * 1000
           const to = options.to === undefined ? Infinity : seconds(options.to) * 1000
 
@@ -263,7 +266,7 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
 
           const raw = await withList(hint, options.recId, list =>
             request(
-              `/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options.outline, asParagraphs ? { from, to } : undefined)}`,
+              `/api/knowledge/talks/${encodeURIComponent(String(talk.slug))}/content${contentQuery(list, options, asParagraphs ? { from, to } : undefined)}`,
               'POST'
             )
           )
