@@ -220,6 +220,18 @@
           "text": "Text"
         }
       ],
+      "slideCount": 1,
+      "slides": [
+        {
+          "startMs": 0,
+          "endMs": 1000,
+          "kind": "slide",
+          "title": "Slide",
+          "text": "Text",
+          "url": "https://site.test/talks/a-talk?t=0",
+          "imageUrl": "https://site.test/slide.webp"
+        }
+      ],
       "chapters": [
         {
           "id": "c",
@@ -299,7 +311,24 @@
               "endMs": 1000,
               "chapter": null,
               "text": "Text",
-              "url": "https://site.test/talks/a-talk?t=0"
+              "url": "https://site.test/talks/a-talk?t=0",
+              "slide": {
+                "kind": "slide",
+                "title": "Slide",
+                "startMs": 0,
+                "imageUrl": "https://site.test/slide.webp"
+              }
+            }
+          ],
+          "slides": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "kind": "slide",
+              "title": "Slide",
+              "text": "Text",
+              "url": "https://site.test/talks/a-talk?t=0",
+              "imageUrl": "https://site.test/slide.webp"
             }
           ]
         }

@@ -15,10 +15,7 @@ const NOT_IN = {
   'GET /api/knowledge/talks': ['items[].reason', 'items[].bookmarked'],
   'GET /api/knowledge/talks/:key': ['reason', 'bookmarked'],
   'GET /api/knowledge/talks/:key/similar': ['items[].bookmarked'],
-  // `slides` is only on a talk that a slide found
-  'GET /api/knowledge/passages': ['items[].talk.reason', 'items[].talk.bookmarked', 'items[].slides'],
-  // Only when slides are asked for
-  'POST /api/knowledge/talks/:key/content': ['slides', 'slideCount'],
+  'GET /api/knowledge/passages': ['items[].talk.reason', 'items[].talk.bookmarked'],
   // A page of favorites is no search
   'GET /api/knowledge/favorites': ['items[].reason', 'items[].bookmarked', 'recId', 'matches', 'alternatives'],
   // Only when the service could not compute the inferred interests

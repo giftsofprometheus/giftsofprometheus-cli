@@ -11,6 +11,7 @@ const slide = (fields = {}) => ({
   title: 'Cost',
   text: 'Cost\nEvals: $3',
   url: 'https://giftsofprometheus.com/talks/agents-in-production?t=65',
+  imageUrl: 'https://assets.example.com/cost.webp',
   ...fields,
 })
 
@@ -32,7 +33,24 @@ test('ask gives a talk found by a slide its slides, apart from the passages', as
 
     const text = await pc.cli(['--text', 'ask', 'cost'])
 
-    assert.match(text.stdout, /\[1:05\] Slide: Cost\n {3}Cost\n {3}Evals: \$3\n {3}https:/)
+    assert.match(text.stdout, /\[1:05\] Slide: Cost\n {3}Cost\n {3}Evals: \$3\n {3}Image: https:\/\/assets\.example\.com\/cost\.webp\n {3}https:/)
+  } finally {
+    await pc.close()
+  }
+})
+
+test('ask names the slide on the screen under a passage, only when there is one', async () => {
+  const shown = answers.passage({ slide: { kind: 'slide', title: 'Loop', startMs: 58_000, imageUrl: 'https://assets.example.com/loop.webp' } })
+
+  const pc = await machine(
+    { 'GET /api/knowledge/passages?q=loop&slides=1': answers.passages({ items: [{ talk: answers.talk(), passages: [shown, answers.passage()] }] }) },
+    { signedIn: true }
+  )
+
+  try {
+    const { stdout } = await pc.cli(['--text', 'ask', 'loop'])
+
+    assert.equal(stdout.match(/Slide on the screen: Loop — https:\/\/assets\.example\.com\/loop\.webp/g)?.length, 1)
   } finally {
     await pc.close()
   }
@@ -58,7 +76,7 @@ test('talks content reads slides only when asked, and prints each where it appea
     assert.doesNotMatch((await pc.cli(['--text', 'talks', 'content', 'agents-in-production'])).stdout, /Demo screen/)
     const text = (await pc.cli(['--text', 'talks', 'content', 'agents-in-production', '--slides'])).stdout
 
-    assert.match(text, /before\n\[1:05\] Demo screen: Cost\n {4}Cost\n {4}Evals: \$3\n\[1:10\] after/)
+    assert.match(text, /before\n\[1:05\] Demo screen: Cost\n {4}Cost\n {4}Evals: \$3\n {4}Image: \S+\n\[1:10\] after/)
     assert.match(
       (await pc.cli(['--text', 'talks', 'content', 'agents-in-production', '--outline', '--slides'])).stdout,
       /2 transcript segments, 7 slides with text/

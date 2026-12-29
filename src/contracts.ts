@@ -102,7 +102,9 @@ const contentBase = z.object({
 })
 
 /** The text recognized on the screen of a talk, not the speaker's words; absent when it was not asked for or the service has none */
-const slides = z.array(z.object({ startMs: z.number(), kind: z.string(), title: z.string(), text: z.string(), url: z.string() })).optional()
+const slides = z
+  .array(z.object({ startMs: z.number(), kind: z.string(), title: z.string(), text: z.string(), url: z.string(), imageUrl: z.string().nullish() }))
+  .optional()
 
 export const contentSchema = contentBase.extend({ transcript: z.array(z.object({ startMs: z.number(), text: z.string() })), slides })
 
@@ -127,7 +129,15 @@ export const passagesSchema = z.object({
   items: z.array(
     z.object({
       talk: talkSchema,
-      passages: z.array(z.object({ startMs: z.number(), chapter: z.string().nullish(), text: z.string(), url: z.string() })),
+      passages: z.array(
+        z.object({
+          startMs: z.number(),
+          chapter: z.string().nullish(),
+          text: z.string(),
+          url: z.string(),
+          slide: z.object({ title: z.string(), imageUrl: z.string().nullish() }).optional(),
+        })
+      ),
       slides,
     })
   ),

@@ -196,9 +196,10 @@ export function talkDetails(context: Context, talk: Talk) {
 }
 
 /** A slide under its label, so its text is not taken for speech */
-const slideLines = (slide: { kind: string; title: string; text: string }) => [
+const slideLines = (slide: { kind: string; title: string; text: string; imageUrl?: string | null | undefined }) => [
   bold(`${slide.kind === 'demo' ? 'Demo screen' : 'Slide'}: ${printable(slide.title)}`),
   ...slide.text.split('\n').map(line => printable(line)),
+  ...(slide.imageUrl ? [dim(`Image: ${printable(slide.imageUrl)}`)] : []),
 ]
 
 /** Transcript lines, and the slides where they appear, with a heading where each chapter starts; an outline lists the chapters only */
@@ -251,6 +252,8 @@ export function passages(context: Context, value: z.infer<typeof passagesSchema>
         lines.push('', `   ${dim(`[${clock(passage.startMs)}]${passage.chapter ? ` ${printable(passage.chapter)}` : ''}`)}`)
         lines.push(`   ${printable(passage.text)}`)
         lines.push(`   ${dim(printable(passage.url))}`)
+
+        if (passage.slide?.imageUrl) lines.push(`   ${dim(`Slide on the screen: ${printable(passage.slide.title)} — ${printable(passage.slide.imageUrl)}`)}`)
       }
 
       for (const slide of item.slides ?? []) {
