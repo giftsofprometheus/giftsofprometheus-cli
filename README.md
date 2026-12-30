@@ -21,7 +21,7 @@
 - **Ответ под вашу задачу, а не список ссылок.** Опишите агенту, над чем работаете. Он найдёт доклады, прочитает транскрипты и перескажет, что из них применимо у вас.
 - **Один аккаунт для сайта и агента.** Что агент сохранил, появится в [избранном на сайте](https://giftsofprometheus.com/account?utm_source=github&utm_medium=readme&utm_campaign=cli). Интересы, которые вы указали [на сайте](https://giftsofprometheus.com/welcome?utm_source=github&utm_medium=readme&utm_campaign=cli), агент учитывает в подборке.
 
-Удобнее читать глазами? Всё то же самое есть на [giftsofprometheus.com](https://giftsofprometheus.com/?utm_source=github&utm_medium=readme&utm_campaign=cli): [подбор докладов за минуту](https://giftsofprometheus.com/welcome?utm_source=github&utm_medium=readme&utm_campaign=cli), [персональная лента](https://giftsofprometheus.com/for-you?utm_source=github&utm_medium=readme&utm_campaign=cli) [спикеры](https://giftsofprometheus.com/speakers?utm_source=github&utm_medium=readme&utm_campaign=cli), [статьи об AI-агентах](https://giftsofprometheus.com/articles?utm_source=github&utm_medium=readme&utm_campaign=cli) и [календарь AI-конференций, митапов и хакатонов](https://giftsofprometheus.com/events?utm_source=github&utm_medium=readme&utm_campaign=cli).
+Удобнее читать глазами? Всё то же самое есть на [giftsofprometheus.com](https://giftsofprometheus.com/?utm_source=github&utm_medium=readme&utm_campaign=cli): [подбор докладов за минуту](https://giftsofprometheus.com/welcome?utm_source=github&utm_medium=readme&utm_campaign=cli), [ваши задачи и персональная лента](https://giftsofprometheus.com/tasks?utm_source=github&utm_medium=readme&utm_campaign=cli), [спикеры](https://giftsofprometheus.com/speakers?utm_source=github&utm_medium=readme&utm_campaign=cli), [статьи об AI-агентах](https://giftsofprometheus.com/articles?utm_source=github&utm_medium=readme&utm_campaign=cli) и [календарь AI-конференций, митапов и хакатонов](https://giftsofprometheus.com/events?utm_source=github&utm_medium=readme&utm_campaign=cli).
 
 ## Без установки: MCP-сервер
 
@@ -170,7 +170,7 @@ Skill короткий: в нём основной цикл работы и пр
 | `favorites add <slug-or-id> [--rec-id <recId>]` | Добавить доклад в избранное | ✓ |
 | `favorites remove <slug-or-id>` | Убрать доклад из избранного | ✓ |
 | `profile get` | Ваши интересы, темы из вашей активности и текущая задача | ✓ |
-| `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]` | Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется. `--dry-run` показывает, что будет сохранено | ✓ |
+| `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]` | Изменить интересы (`high`, `interested`, `not_interested`) или добавить задачу; остальное не меняется. `--dry-run` показывает, что будет сохранено | ✓ |
 | `onboarding topics` | Темы для выбора интересов |  |
 | `onboarding deck [--interest <topic=level>…] [--query-text <text>]` | Новый черновик по темам (`interested`, `not_interested`) и до 8 пронумерованных докладов для оценки |  |
 | `onboarding react <answers...>` | Оценить доклады из колоды по номерам и получить рекомендации, к которым они ведут |  |

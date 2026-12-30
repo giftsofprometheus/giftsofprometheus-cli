@@ -38,10 +38,17 @@ test('profile update takes flags, not files, and keeps fields that were not pass
         { topic: 'evals', level: 'not_interested' },
         { topic: 'agents', level: 'high' },
       ],
-      queryText: 'old',
     })
 
+    // The task goes only when it was given, and an empty one is refused before any request
+    assert.equal((await h.cli(['profile', 'update', '--query-text', 'voice agents'])).code, 0)
+    assert.equal(h.requests.at(-1).body.queryText, 'voice agents')
+
     const before = h.requests.length
+    const empty = await h.cli(['profile', 'update', '--query-text', ' '])
+    assert.equal(empty.code, 2)
+    assert.match(empty.stderr, /giftsofprometheus\.com\/tasks/)
+    assert.equal(h.requests.length, before)
     assert.equal((await h.cli(['profile', 'update', '--interest', 'agents=urgent'])).code, 2)
     assert.equal((await h.cli(['profile', 'update', '--interest', 'agents'])).code, 2)
     assert.equal(

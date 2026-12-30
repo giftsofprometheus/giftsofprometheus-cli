@@ -25,6 +25,11 @@ async function updateProfile(request: ServiceRequest, o: ProfileOptions & { dryR
     return [topic, parsed.data] as const
   })
 
+  // The service keeps several tasks and deletes them only on the site, so there is nothing an empty text could mean
+  if (o.queryText !== undefined && !o.queryText.trim()) {
+    throw new UsageError('--query-text needs the text of a task. Tasks are deleted or marked solved at https://giftsofprometheus.com/tasks')
+  }
+
   // An interest in a deleted topic has no slug and is dropped
   const current = editableProfile.parse(await request('/api/knowledge/profile'))
   const interests = new Map(current.interests.flatMap(i => (i.topic ? [[i.topic, i.level] as const] : [])))
@@ -33,7 +38,8 @@ async function updateProfile(request: ServiceRequest, o: ProfileOptions & { dryR
 
   for (const [topic, level] of changes) interests.set(topic, level)
 
-  const body = { interests: [...interests].map(([topic, level]) => ({ topic, level })), queryText: o.queryText ?? current.queryText }
+  // The task goes only when it was given: a text sent back could restore a task the user changed on the site meanwhile
+  const body = { interests: [...interests].map(([topic, level]) => ({ topic, level })), ...(o.queryText === undefined ? {} : { queryText: o.queryText }) }
 
   // A dry run reads the profile, which changes nothing, and shows the whole profile that would replace it
   return o.dryRun ? dryRun('PUT', '/api/knowledge/profile', body) : request('/api/knowledge/profile', 'PUT', body)
@@ -49,10 +55,10 @@ export function register(program: Command, { run, request, cmd }: CommandContext
 
   profile
     .command('update')
-    .description('Change interests or the current task; fields you do not pass keep their values')
+    .description('Change interests or add a task; what you do not pass stays as it is')
     .option('--interest <topic=level>', 'set a topic to high, interested or not_interested; repeatable', collect, [])
     .option('--remove-interest <topic>', 'remove a topic; repeatable', collect, [])
-    .option('--query-text <text>', 'replace the current task; an empty string clears it')
+    .option('--query-text <text>', 'add a task to the saved ones; the feed follows the newest')
     .option('--dry-run', 'check the input and print the profile that would be saved, without saving it')
     .action(
       run(
