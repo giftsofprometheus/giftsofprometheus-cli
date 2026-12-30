@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.0
+
+The site now keeps several tasks of a user on https://giftsofprometheus.com/tasks, and the feed follows the newest one.
+
+- **Contract.** `profile update --query-text` adds a task to the saved ones; before, it replaced the only one. An empty text is a bad call (exit 2): tasks are deleted or marked solved on the site.
+- `profile update` sends the task only when `--query-text` is given, so a change of interests never touches the tasks. `--dry-run` shows the same body.
+- In JSON, `profile get` also lists the open tasks, `tasks`.
+- The skill topic `onboarding` starts from the task the user works on, and `profile` explains saved tasks. Both, and the README, link to `/tasks` instead of `/for-you`.
+
 ## 0.19.0
 
 - `ask` also finds talks where only a slide shows the subject. Such an item has an empty `passages` and a `slides` list: the text recognized on the screen, with `kind` (`slide` or `demo`), `title`, the time, the `url` of the moment and the picture, `imageUrl`. The passages of the speech are the same as before; each gets `slide`, the title and the picture (`imageUrl`) of what was on the screen while it was spoken.

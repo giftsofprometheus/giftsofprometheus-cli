@@ -158,9 +158,10 @@ export const interestLevel = z.enum(['high', 'interested', 'not_interested'])
 const interests = z.array(z.object({ topic: z.string().optional(), level: interestLevel }))
 
 /** The part of the profile an update replaces: the rest of the answer is not its concern */
-export const editableProfile = z.object({ interests, queryText: z.string() })
+export const editableProfile = z.object({ interests })
 
 export const profileSchema = editableProfile.extend({
+  queryText: z.string(),
   inferredInterests: z.array(z.object({ topic: z.string(), basis: z.object({ talks: z.number(), episodes: z.number() }) })).default([]),
   topics: z.array(topicSchema).default([]),
 })

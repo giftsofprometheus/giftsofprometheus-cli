@@ -25,7 +25,7 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `favorites add <slug-or-id> [--rec-id <recId>]`: Save a talk to favorites. Requires sign-in.
 - `favorites remove <slug-or-id>`: Remove a talk from favorites. Requires sign-in.
 - `profile get`: Show interests, topics inferred from reading and the current task. Requires sign-in.
-- `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]`: Change interests or the current task; fields you do not pass keep their values. Requires sign-in.
+- `profile update [--interest <topic=level>…] [--remove-interest <topic>…] [--query-text <text>] [--dry-run]`: Change interests or add a task; what you do not pass stays as it is. Requires sign-in.
 - `onboarding topics`: List topics to match interests against; no account needed.
 - `onboarding deck [--interest <topic=level>…] [--query-text <text>]`: Start a new draft from topic choices and get up to 8 numbered talks to judge; no account needed.
 - `onboarding react <answers...>`: Judge deck cards by number and get the recommendations they lead to; no account needed.

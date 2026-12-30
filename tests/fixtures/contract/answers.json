@@ -461,6 +461,14 @@
         }
       ],
       "queryText": "",
+      "tasks": [
+        {
+          "id": 1,
+          "text": "A task",
+          "source": "member",
+          "url": "https://example.test/tasks?task=1"
+        }
+      ],
       "topics": [
         {
           "slug": "evals",

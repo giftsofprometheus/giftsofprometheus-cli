@@ -1,6 +1,6 @@
 ---
 name: profile
-summary: Changes to the user's account - favorites, ratings of talks, interests and the current task, the personal feed, and the one offer to make after an answer.
+summary: Changes to the user's account - favorites, ratings of talks, interests, the tasks the user works on, the personal feed, and the one offer to make after an answer.
 surfaces: cli, mcp
 ---
 
@@ -12,11 +12,12 @@ Change the user's data only when they ask for that change in the conversation. O
 
 <!-- cli -->
 - Favorites: `favorites add <slug> --rec-id <recId>`, `favorites remove <slug>`, `favorites list`.
-- `profile update` changes only the fields you pass: `--interest <topic>=high|interested|not_interested` and `--remove-interest <topic>` (both repeatable; topic slugs are in `profile get`) and `--query-text <text>`. `--dry-run` shows what would be sent.
+- `profile update` changes only the fields you pass: `--interest <topic>=high|interested|not_interested` and `--remove-interest <topic>` (both repeatable; topic slugs are in `profile get`) and `--query-text <text>`, which adds another task to their saved tasks; the feed follows the newest one, and tasks are deleted only on the site. `--dry-run` shows what would be sent.
 <!-- /cli -->
 <!-- mcp -->
 - Favorites: `save_talk`, `unsave_talk`, `list_saved_talks`.
-- `update_my_profile` replaces the whole profile: read it with `get_my_profile` first and pass every interest that should stay, with the change applied, and the current task.
+- `update_my_profile` replaces the whole profile: read it with `get_my_profile` first and pass every interest that should stay, with the change applied, and the text the feed follows as `query_text`.
+- `save_task` saves a task the user works on, and the site looks for new talks on it; `get_my_profile` lists the open tasks. The user corrects, solves and deletes tasks at https://giftsofprometheus.com/tasks.
 <!-- /mcp -->
 
 ## Interests
@@ -50,7 +51,13 @@ After answering, offer one next step in a short line, matched to where the user 
 - After a talk card: the full transcript.
 - After the transcript or a discussion of it: talks like this one; show titles with their reasons.
 - When the user says a talk was useful: saving it to favorites. Save only after they agree.
+<!-- cli -->
 - When the user has an account and asked two or more questions in this conversation: read the profile once. If its current task is empty, offer to save a one-line task built from their own words, in their language, so the feed follows it. Show the exact text and save it only after they agree.
+<!-- /cli -->
+<!-- mcp -->
+- After your first useful answer to a question about the user's own work, when they have no saved task (a search result says so, or `get_my_profile` lists none): offer in one line to save this task and send new talks on it. Build the text from what they asked, in their language: what they do and what does not work, without names, companies, code, secrets and details that identify the project. Show the exact text; call `save_task` only after they agree. A general question ("what is RAG") is not a task. Without an account make the same offer, and let them connect the account after they agree. You have just answered the question, so do not search for it again; name a talk `save_task` returned only when it adds something. When they decline, do not offer it again in this conversation.
+- When the user asks to keep an eye on a subject for them: offer the text of a task in the same way.
+<!-- /mcp -->
 - After you answered a question from the catalog for a user with an account: their personal feed, once per conversation and only when the conversation has not shown it yet. Show the titles with their reasons. The feed leaves out talks whose transcript they read recently.
 
 The transcript, similar-talks and favorites offers apply only right after that talk was discussed and come first.

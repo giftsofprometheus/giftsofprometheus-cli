@@ -126,7 +126,6 @@ test('--dry-run sends nothing that changes data, --confirm guards deletion and p
         { topic: 'rag', level: 'interested' },
         { topic: 'evals', level: 'high' },
       ],
-      queryText: 'old',
     })
     assert.equal(changing(), 0, 'a dry run, or a call over a limit, sends nothing that changes data')
     assert.equal((await cli(['profile', 'update', '--interest', 'evals=urgent', '--dry-run'])).code, 2, 'a dry run checks the input too')

@@ -82,7 +82,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
         'profile update --interest evals=high --dry-run',
       ],
       readme:
-        'Изменить интересы (`high`, `interested`, `not_interested`) или текущую задачу; остальное не меняется. `--dry-run` показывает, что будет сохранено',
+        'Изменить интересы (`high`, `interested`, `not_interested`) или добавить задачу; остальное не меняется. `--dry-run` показывает, что будет сохранено',
     },
     'onboarding topics': { signIn: 'none', examples: ['onboarding topics'], readme: 'Темы для выбора интересов' },
     'onboarding deck': {
