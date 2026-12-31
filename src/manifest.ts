@@ -47,7 +47,7 @@ export const COMMAND_META = new Map<string, CommandMeta>(
         'Фрагменты транскриптов с цитатами и ссылками на секунду; `--q` повторяется до двух раз. Если ничего не нашлось, подсказка `Next:` говорит агенту не повторять поиск другими словами',
     },
     'talks list': {
-      signIn: 'none',
+      signIn: 'optional',
       examples: ['talks list --page 2', 'talks list --organizer <slug>', 'talks list --topic <slug> --event <slug>'],
       readme: 'Каталог по страницам: весь или доклады одного организатора, конференции или темы',
     },

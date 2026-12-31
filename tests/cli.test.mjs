@@ -70,7 +70,7 @@ test('CLI validates credentials and business responses while preserving raw JSON
   }
 })
 
-test('ask and catalog search send the saved session and validate options before requests', async () => {
+test('ask, catalog search and the catalog list send the saved session and validate options before requests', async () => {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 
   const pc = await machine(({ route, headers }) => {
@@ -93,6 +93,8 @@ test('ask and catalog search send the saved session and validate options before 
     assert.equal(requests.at(-1).headers.authorization, undefined)
     await cli(['talks', 'search', 'a'])
     assert.equal(requests.at(-1).headers.authorization, undefined)
+    assert.equal((await cli(['talks', 'list'])).code, 0, 'a guest lists the catalog too')
+    assert.equal(requests.at(-1).headers.authorization, undefined)
     await pc.save('credentials.json', { base: pc.base, token: 'secret' })
     const result = await cli(['ask', 'a', '--q', 'b', '--q', 'c', '--limit', '5', '--per-talk', '1'])
     assert.equal(result.code, 0)
@@ -112,6 +114,9 @@ test('ask and catalog search send the saved session and validate options before 
     )
     await cli(['talks', 'search', 'a'])
     assert.equal(requests.at(-1).headers.authorization, 'Bearer secret')
+    await cli(['talks', 'list', '--page', '60'])
+    assert.equal(requests.at(-1).route, 'GET /api/knowledge/talks?page=60')
+    assert.equal(requests.at(-1).headers.authorization, 'Bearer secret', 'the service counts the pages of an account by its session')
     const count = requests.length
 
     for (const args of [
@@ -122,6 +127,27 @@ test('ask and catalog search send the saved session and validate options before 
       assert.equal((await cli(args)).code, 2)
     assert.equal(requests.length, count)
     assert.deepEqual(pc.reports, [])
+  } finally {
+    await pc.close()
+  }
+})
+
+test('doctor tells a used-up limit from a service that is not there', async () => {
+  const pc = await machine(
+    ({ route }) =>
+      route === 'GET /api/knowledge/talks'
+        ? answers.serviceError(429, 'rate_limited')
+        : route === 'GET /api/account/me'
+          ? { body: answers.account() }
+          : answers.serviceError(404, 'not_found'),
+    { signedIn: true }
+  )
+
+  try {
+    const { code, data } = await json(pc)(['doctor'])
+    assert.equal(code, 0)
+    assert.deepEqual([data.reachable, data.authenticated, data.nextStep], [true, true, null])
+    assert.match(pc.requests.find(request => request.route === 'GET /api/knowledge/talks').headers.authorization, /^Bearer /)
   } finally {
     await pc.close()
   }
