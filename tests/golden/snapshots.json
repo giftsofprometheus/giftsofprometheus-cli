@@ -132,7 +132,7 @@
     "requests": [
       {
         "route": "GET /api/knowledge/talks",
-        "authorization": null,
+        "authorization": "Bearer secret",
         "client": "giftsofprometheus/<version>",
         "x-knowledge-client": "agent",
         "x-client-id": "<uuid>",
@@ -155,7 +155,7 @@
     "requests": [
       {
         "route": "GET /api/knowledge/talks",
-        "authorization": null,
+        "authorization": "Bearer secret",
         "client": "giftsofprometheus/<version>",
         "x-knowledge-client": "agent",
         "x-client-id": "<uuid>",

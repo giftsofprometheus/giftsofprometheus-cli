@@ -11,7 +11,7 @@ import { newerVersion } from '../skill-files.js'
 import { installedSkills, latestVersion, updateCheckDisabled } from '../skill-install.js'
 import { credentials, stored } from '../state.js'
 import { telemetryOffBy, telemetryTarget } from '../telemetry.js'
-import { base } from '../transport.js'
+import { ApiError, base } from '../transport.js'
 
 /** Whether the usage report is sent, and what turned it off */
 function telemetryState() {
@@ -33,7 +33,10 @@ export function register(program: Command, { run, request, output }: CommandCont
             authenticated = false
 
           try {
-            await request('/api/knowledge/talks', 'GET', undefined, false)
+            // With the session, whose limit is the account's. A limit that is used up is an answer too: the service is there
+            await request('/api/knowledge/talks').catch(e => {
+              if (!(e instanceof ApiError) || e.status !== 429) throw e
+            })
             reachable = true
 
             if (credential) {

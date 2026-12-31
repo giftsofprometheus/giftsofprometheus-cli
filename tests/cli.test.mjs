@@ -131,3 +131,24 @@ test('ask, catalog search and the catalog list send the saved session and valida
     await pc.close()
   }
 })
+
+test('doctor tells a used-up limit from a service that is not there', async () => {
+  const pc = await machine(
+    ({ route }) =>
+      route === 'GET /api/knowledge/talks'
+        ? answers.serviceError(429, 'rate_limited')
+        : route === 'GET /api/account/me'
+          ? { body: answers.account() }
+          : answers.serviceError(404, 'not_found'),
+    { signedIn: true }
+  )
+
+  try {
+    const { code, data } = await json(pc)(['doctor'])
+    assert.equal(code, 0)
+    assert.deepEqual([data.reachable, data.authenticated, data.nextStep], [true, true, null])
+    assert.match(pc.requests.find(request => request.route === 'GET /api/knowledge/talks').headers.authorization, /^Bearer /)
+  } finally {
+    await pc.close()
+  }
+})
