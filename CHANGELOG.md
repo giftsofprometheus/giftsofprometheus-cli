@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.1
 
 - `talks list` sends the session when the user is signed in, so the pages count against the limit of the account, not the smaller one of a guest. Before, a guest who reached the daily limit and signed in still got `rate_limited`. Without a session the command works as before.
 - `doctor` sends the session too, and a used-up limit no longer reads as an unreachable service and a missing sign-in.
