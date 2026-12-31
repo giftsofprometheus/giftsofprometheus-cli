@@ -15,7 +15,7 @@ All commands of this CLI version. `giftsofprometheus commands` prints them with 
 - `doctor`: Check configuration, server and authorization.
 - `commands`: Every command of this CLI version: arguments, options, whether sign-in is needed, examples, exit codes and the output mode.
 - `ask <query> [--q <query>…] [--limit <n>] [--per-talk <n>]`: Find relevant passages in talk transcripts, and talks where only a slide shows it; without any, a Next: hint says not to repeat the search with new wordings. Requires sign-in.
-- `talks list [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]`: List published talks, page by page, of the whole catalog or of a topic, conference or organizer.
+- `talks list [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]`: List published talks, page by page, of the whole catalog or of a topic, conference or organizer. Works without sign-in, gives more with it.
 - `talks search <query> [--page <page>] [--topic <slug>] [--event <slug>] [--organizer <slug>]`: Search published talks by 1-3 keywords (a topic, a technology, a name) in title, summary, speaker or topic; every word must match. Page 1 also names matching organizers, conferences, speakers and topics, and a weak result names shorter queries of the same words. Works without sign-in, gives more with it.
 - `talks get <slug-or-id>`: Show one talk: summary, speakers, topics and links.
 - `talks content <slug-or-id> [--rec-id <recId>] [--from <time>] [--to <time>] [--outline] [--slides]`: Read the transcript with chapters and timestamps. Requires sign-in.

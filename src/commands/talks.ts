@@ -142,12 +142,7 @@ export function register(program: Command, { run, request, hint, cmd, jsonMode }
     run(
       async (options: CatalogFilters) => ({
         data: withNextPage(
-          await request(
-            `/api/knowledge/talks?${[`page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`,
-            'GET',
-            undefined,
-            false
-          )
+          await request(`/api/knowledge/talks?${[`page=${encodeURIComponent(options.page)}`, filterParams(options)].filter(Boolean).join('&')}`)
         ),
       }),
       view(pageSchema, (value, options: CatalogFilters) =>
